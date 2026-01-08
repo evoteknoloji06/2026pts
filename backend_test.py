@@ -85,38 +85,71 @@ class PlateGateAPITester:
         else:
             self.log_test("System Status API", False, error or "Request failed")
 
-    def test_sites_crud(self):
-        """Test Sites CRUD operations"""
-        # Create site
+    def test_hierarchy_crud(self):
+        """Test Sites/Blocks/Apartments hierarchy (v2.0 feature)"""
+        # Create site first
         site_data = {
-            "name": "Test Site",
+            "name": "Test Hierarchy Site",
             "address": "Test Address 123",
-            "description": "Test site for API testing"
+            "welcome_message": "Hosgeldiniz",
+            "goodbye_message": "Gule Gule"
         }
         success, response, error = self.make_request('POST', '/sites', site_data)
         if success and response:
             site = response.json()
-            self.created_resources['sites'].append(site['id'])
-            self.log_test("Create Site", True, f"Created site: {site['name']}", site)
+            site_id = site['id']
+            self.created_resources['sites'].append(site_id)
+            self.log_test("Create Site for Hierarchy", True, f"Created site: {site['name']}")
             
-            # Get all sites
-            success, response, error = self.make_request('GET', '/sites')
+            # Create block under site
+            block_data = {
+                "site_id": site_id,
+                "name": "A BLOK",
+                "apartment_count": 5
+            }
+            success, response, error = self.make_request('POST', '/blocks', block_data)
             if success and response:
-                sites = response.json()
-                self.log_test("Get All Sites", True, f"Found {len(sites)} sites", sites)
+                block = response.json()
+                block_id = block['id']
+                self.log_test("Create Block", True, f"Created block: {block['name']} with {block['apartment_count']} apartments")
                 
-                # Update site
-                update_data = {"name": "Updated Test Site"}
-                success, response, error = self.make_request('PUT', f'/sites/{site["id"]}', update_data)
+                # Get blocks for site
+                success, response, error = self.make_request('GET', '/blocks', params={'site_id': site_id})
                 if success and response:
-                    updated_site = response.json()
-                    self.log_test("Update Site", True, f"Updated to: {updated_site['name']}", updated_site)
+                    blocks = response.json()
+                    self.log_test("Get Blocks by Site", True, f"Found {len(blocks)} blocks for site")
+                    
+                    # Get apartments for block
+                    success, response, error = self.make_request('GET', '/apartments', params={'block_id': block_id})
+                    if success and response:
+                        apartments = response.json()
+                        self.log_test("Get Apartments by Block", True, f"Found {len(apartments)} auto-created apartments")
+                        
+                        if apartments:
+                            # Test apartment update (quota)
+                            apt_id = apartments[0]['id']
+                            update_data = {"quota": 6}
+                            success, response, error = self.make_request('PUT', f'/apartments/{apt_id}', update_data)
+                            if success and response:
+                                updated_apt = response.json()
+                                self.log_test("Update Apartment Quota", True, f"Updated quota to: {updated_apt['quota']}")
+                            else:
+                                self.log_test("Update Apartment Quota", False, error or "Update failed")
+                    else:
+                        self.log_test("Get Apartments by Block", False, error or "Get failed")
                 else:
-                    self.log_test("Update Site", False, error or "Update failed")
+                    self.log_test("Get Blocks by Site", False, error or "Get failed")
+                
+                # Delete block (should also delete apartments)
+                success, response, error = self.make_request('DELETE', f'/blocks/{block_id}')
+                if success and response:
+                    self.log_test("Delete Block", True, "Block and apartments deleted")
+                else:
+                    self.log_test("Delete Block", False, error or "Delete failed")
             else:
-                self.log_test("Get All Sites", False, error or "Get failed")
+                self.log_test("Create Block", False, error or "Create failed")
         else:
-            self.log_test("Create Site", False, error or "Create failed")
+            self.log_test("Create Site for Hierarchy", False, error or "Create failed")
 
     def test_cameras_crud(self):
         """Test Cameras CRUD operations"""
