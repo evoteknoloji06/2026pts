@@ -1,5 +1,5 @@
-from fastapi import FastAPI, APIRouter, HTTPException, Query
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI, APIRouter, HTTPException, Query, UploadFile, File
+from fastapi.responses import JSONResponse, StreamingResponse
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 import os
@@ -15,6 +15,8 @@ import json
 import httpx
 import asyncio
 from contextlib import asynccontextmanager
+import io
+import csv
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -38,80 +40,114 @@ def init_db():
             name TEXT NOT NULL,
             address TEXT,
             description TEXT,
+            welcome_message TEXT DEFAULT 'Hosgeldiniz',
+            goodbye_message TEXT DEFAULT 'Gule Gule',
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
         )
     ''')
     
-    # Cameras table
+    # Blocks table (new)
     cursor.execute('''
-        CREATE TABLE IF NOT EXISTS cameras (
+        CREATE TABLE IF NOT EXISTS blocks (
             id TEXT PRIMARY KEY,
+            site_id TEXT NOT NULL,
             name TEXT NOT NULL,
-            site_id TEXT,
-            stream_url TEXT NOT NULL,
-            stream_type TEXT NOT NULL DEFAULT 'rtsp',
-            is_active INTEGER DEFAULT 1,
-            position INTEGER DEFAULT 0,
+            apartment_count INTEGER DEFAULT 0,
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL,
-            FOREIGN KEY (site_id) REFERENCES sites(id)
+            FOREIGN KEY (site_id) REFERENCES sites(id) ON DELETE CASCADE
         )
     ''')
     
-    # Plates table (whitelist/blacklist)
+    # Apartments table (new)
     cursor.execute('''
-        CREATE TABLE IF NOT EXISTS plates (
+        CREATE TABLE IF NOT EXISTS apartments (
             id TEXT PRIMARY KEY,
-            plate_number TEXT NOT NULL UNIQUE,
-            owner_name TEXT,
-            vehicle_type TEXT,
-            list_type TEXT NOT NULL DEFAULT 'whitelist',
-            site_id TEXT,
-            notes TEXT,
-            is_active INTEGER DEFAULT 1,
+            block_id TEXT NOT NULL,
+            number TEXT NOT NULL,
+            quota INTEGER DEFAULT 4,
+            current_inside INTEGER DEFAULT 0,
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL,
-            FOREIGN KEY (site_id) REFERENCES sites(id)
+            FOREIGN KEY (block_id) REFERENCES blocks(id) ON DELETE CASCADE
         )
     ''')
     
-    # Gates table
+    # Gates table (updated - removed site_id)
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS gates (
             id TEXT PRIMARY KEY,
             name TEXT NOT NULL,
-            site_id TEXT,
             ip_address TEXT NOT NULL,
             open_command TEXT NOT NULL,
             close_command TEXT,
+            close_enabled INTEGER DEFAULT 0,
             http_method TEXT DEFAULT 'GET',
             is_active INTEGER DEFAULT 1,
             created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL,
-            FOREIGN KEY (site_id) REFERENCES sites(id)
+            updated_at TEXT NOT NULL
         )
     ''')
     
-    # Logs table
+    # Cameras table (updated)
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS cameras (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            gate_id TEXT,
+            stream_type TEXT NOT NULL DEFAULT 'rtsp',
+            stream_url TEXT,
+            webcam_id TEXT,
+            rtsp_username TEXT,
+            rtsp_password TEXT,
+            camera_type TEXT DEFAULT 'entry',
+            is_active INTEGER DEFAULT 1,
+            position INTEGER DEFAULT 0,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (gate_id) REFERENCES gates(id)
+        )
+    ''')
+    
+    # Plates table (updated)
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS plates (
+            id TEXT PRIMARY KEY,
+            plate_numbers TEXT NOT NULL,
+            owner_name TEXT,
+            owner_surname TEXT,
+            apartment_id TEXT,
+            status TEXT NOT NULL DEFAULT 'allowed',
+            is_active INTEGER DEFAULT 1,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (apartment_id) REFERENCES apartments(id)
+        )
+    ''')
+    
+    # Logs table (updated)
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS logs (
             id TEXT PRIMARY KEY,
             plate_number TEXT NOT NULL,
+            owner_name TEXT,
+            owner_surname TEXT,
+            apartment_number TEXT,
+            block_name TEXT,
+            site_name TEXT,
             camera_id TEXT,
             camera_name TEXT,
             gate_id TEXT,
             gate_name TEXT,
-            site_id TEXT,
-            site_name TEXT,
             action TEXT NOT NULL,
             status TEXT NOT NULL,
+            direction TEXT DEFAULT 'entry',
             confidence REAL,
             image_url TEXT,
             created_at TEXT NOT NULL,
             FOREIGN KEY (camera_id) REFERENCES cameras(id),
-            FOREIGN KEY (gate_id) REFERENCES gates(id),
-            FOREIGN KEY (site_id) REFERENCES sites(id)
+            FOREIGN KEY (gate_id) REFERENCES gates(id)
         )
     ''')
     
@@ -122,6 +158,18 @@ def init_db():
             value TEXT NOT NULL
         )
     ''')
+    
+    # Insert default settings
+    default_settings = [
+        ('quota_enabled', 'false'),
+        ('default_quota', '4'),
+        ('welcome_message', 'Hosgeldiniz'),
+        ('goodbye_message', 'Gule Gule'),
+        ('site_name', 'PlateGate'),
+        ('language', 'tr'),
+    ]
+    for key, value in default_settings:
+        cursor.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", (key, value))
     
     conn.commit()
     conn.close()
@@ -139,126 +187,96 @@ class SiteCreate(BaseModel):
     name: str
     address: Optional[str] = None
     description: Optional[str] = None
+    welcome_message: Optional[str] = "Hosgeldiniz"
+    goodbye_message: Optional[str] = "Gule Gule"
 
 class SiteUpdate(BaseModel):
     name: Optional[str] = None
     address: Optional[str] = None
     description: Optional[str] = None
+    welcome_message: Optional[str] = None
+    goodbye_message: Optional[str] = None
 
-class Site(BaseModel):
-    id: str
+class BlockCreate(BaseModel):
+    site_id: str
     name: str
-    address: Optional[str]
-    description: Optional[str]
-    created_at: str
-    updated_at: str
+    apartment_count: int = 0
+
+class BlockUpdate(BaseModel):
+    name: Optional[str] = None
+    apartment_count: Optional[int] = None
+
+class ApartmentCreate(BaseModel):
+    block_id: str
+    number: str
+    quota: int = 4
+
+class ApartmentUpdate(BaseModel):
+    number: Optional[str] = None
+    quota: Optional[int] = None
 
 class CameraCreate(BaseModel):
     name: str
-    site_id: Optional[str] = None
-    stream_url: str
+    gate_id: Optional[str] = None
     stream_type: str = "rtsp"
+    stream_url: Optional[str] = None
+    webcam_id: Optional[str] = None
+    rtsp_username: Optional[str] = None
+    rtsp_password: Optional[str] = None
+    camera_type: str = "entry"
     position: int = 0
 
 class CameraUpdate(BaseModel):
     name: Optional[str] = None
-    site_id: Optional[str] = None
-    stream_url: Optional[str] = None
+    gate_id: Optional[str] = None
     stream_type: Optional[str] = None
+    stream_url: Optional[str] = None
+    webcam_id: Optional[str] = None
+    rtsp_username: Optional[str] = None
+    rtsp_password: Optional[str] = None
+    camera_type: Optional[str] = None
     is_active: Optional[bool] = None
     position: Optional[int] = None
 
-class Camera(BaseModel):
-    id: str
-    name: str
-    site_id: Optional[str]
-    stream_url: str
-    stream_type: str
-    is_active: bool
-    position: int
-    created_at: str
-    updated_at: str
-
 class PlateCreate(BaseModel):
-    plate_number: str
+    plate_numbers: List[str]
     owner_name: Optional[str] = None
-    vehicle_type: Optional[str] = None
-    list_type: str = "whitelist"
-    site_id: Optional[str] = None
-    notes: Optional[str] = None
+    owner_surname: Optional[str] = None
+    apartment_id: Optional[str] = None
+    status: str = "allowed"
 
 class PlateUpdate(BaseModel):
-    plate_number: Optional[str] = None
+    plate_numbers: Optional[List[str]] = None
     owner_name: Optional[str] = None
-    vehicle_type: Optional[str] = None
-    list_type: Optional[str] = None
-    site_id: Optional[str] = None
-    notes: Optional[str] = None
+    owner_surname: Optional[str] = None
+    apartment_id: Optional[str] = None
+    status: Optional[str] = None
     is_active: Optional[bool] = None
-
-class Plate(BaseModel):
-    id: str
-    plate_number: str
-    owner_name: Optional[str]
-    vehicle_type: Optional[str]
-    list_type: str
-    site_id: Optional[str]
-    notes: Optional[str]
-    is_active: bool
-    created_at: str
-    updated_at: str
 
 class GateCreate(BaseModel):
     name: str
-    site_id: Optional[str] = None
     ip_address: str
     open_command: str
     close_command: Optional[str] = None
+    close_enabled: bool = False
     http_method: str = "GET"
 
 class GateUpdate(BaseModel):
     name: Optional[str] = None
-    site_id: Optional[str] = None
     ip_address: Optional[str] = None
     open_command: Optional[str] = None
     close_command: Optional[str] = None
+    close_enabled: Optional[bool] = None
     http_method: Optional[str] = None
     is_active: Optional[bool] = None
-
-class Gate(BaseModel):
-    id: str
-    name: str
-    site_id: Optional[str]
-    ip_address: str
-    open_command: str
-    close_command: Optional[str]
-    http_method: str
-    is_active: bool
-    created_at: str
-    updated_at: str
-
-class Log(BaseModel):
-    id: str
-    plate_number: str
-    camera_id: Optional[str]
-    camera_name: Optional[str]
-    gate_id: Optional[str]
-    gate_name: Optional[str]
-    site_id: Optional[str]
-    site_name: Optional[str]
-    action: str
-    status: str
-    confidence: Optional[float]
-    image_url: Optional[str]
-    created_at: str
 
 class LogCreate(BaseModel):
     plate_number: str
     camera_id: Optional[str] = None
     gate_id: Optional[str] = None
-    site_id: Optional[str] = None
     action: str
     status: str
+    direction: str = "entry"
     confidence: Optional[float] = None
     image_url: Optional[str] = None
 
@@ -283,7 +301,7 @@ def get_current_time():
     return datetime.now(timezone.utc).isoformat()
 
 # Sites API
-@api_router.get("/sites", response_model=List[Site])
+@api_router.get("/sites")
 async def get_sites():
     conn = get_db()
     cursor = conn.cursor()
@@ -292,15 +310,15 @@ async def get_sites():
     conn.close()
     return sites
 
-@api_router.post("/sites", response_model=Site)
+@api_router.post("/sites")
 async def create_site(site: SiteCreate):
     conn = get_db()
     cursor = conn.cursor()
     site_id = str(uuid.uuid4())
     now = get_current_time()
     cursor.execute(
-        "INSERT INTO sites (id, name, address, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
-        (site_id, site.name, site.address, site.description, now, now)
+        "INSERT INTO sites (id, name, address, description, welcome_message, goodbye_message, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (site_id, site.name, site.address, site.description, site.welcome_message, site.goodbye_message, now, now)
     )
     conn.commit()
     cursor.execute("SELECT * FROM sites WHERE id = ?", (site_id,))
@@ -308,7 +326,7 @@ async def create_site(site: SiteCreate):
     conn.close()
     return result
 
-@api_router.put("/sites/{site_id}", response_model=Site)
+@api_router.put("/sites/{site_id}")
 async def update_site(site_id: str, site: SiteUpdate):
     conn = get_db()
     cursor = conn.cursor()
@@ -339,19 +357,136 @@ async def delete_site(site_id: str):
     conn.close()
     return {"message": "Site deleted"}
 
+# Blocks API
+@api_router.get("/blocks")
+async def get_blocks(site_id: Optional[str] = None):
+    conn = get_db()
+    cursor = conn.cursor()
+    if site_id:
+        cursor.execute("SELECT b.*, s.name as site_name FROM blocks b LEFT JOIN sites s ON b.site_id = s.id WHERE b.site_id = ? ORDER BY b.name", (site_id,))
+    else:
+        cursor.execute("SELECT b.*, s.name as site_name FROM blocks b LEFT JOIN sites s ON b.site_id = s.id ORDER BY s.name, b.name")
+    blocks = [row_to_dict(row) for row in cursor.fetchall()]
+    conn.close()
+    return blocks
+
+@api_router.post("/blocks")
+async def create_block(block: BlockCreate):
+    conn = get_db()
+    cursor = conn.cursor()
+    block_id = str(uuid.uuid4())
+    now = get_current_time()
+    cursor.execute(
+        "INSERT INTO blocks (id, site_id, name, apartment_count, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+        (block_id, block.site_id, block.name, block.apartment_count, now, now)
+    )
+    # Auto-create apartments
+    for i in range(1, block.apartment_count + 1):
+        apt_id = str(uuid.uuid4())
+        cursor.execute(
+            "INSERT INTO apartments (id, block_id, number, quota, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (apt_id, block_id, str(i), 4, now, now)
+        )
+    conn.commit()
+    cursor.execute("SELECT b.*, s.name as site_name FROM blocks b LEFT JOIN sites s ON b.site_id = s.id WHERE b.id = ?", (block_id,))
+    result = row_to_dict(cursor.fetchone())
+    conn.close()
+    return result
+
+@api_router.put("/blocks/{block_id}")
+async def update_block(block_id: str, block: BlockUpdate):
+    conn = get_db()
+    cursor = conn.cursor()
+    updates = []
+    values = []
+    for field, value in block.model_dump(exclude_unset=True).items():
+        updates.append(f"{field} = ?")
+        values.append(value)
+    if updates:
+        updates.append("updated_at = ?")
+        values.append(get_current_time())
+        values.append(block_id)
+        cursor.execute(f"UPDATE blocks SET {', '.join(updates)} WHERE id = ?", values)
+        conn.commit()
+    cursor.execute("SELECT * FROM blocks WHERE id = ?", (block_id,))
+    result = row_to_dict(cursor.fetchone())
+    conn.close()
+    return result
+
+@api_router.delete("/blocks/{block_id}")
+async def delete_block(block_id: str):
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM apartments WHERE block_id = ?", (block_id,))
+    cursor.execute("DELETE FROM blocks WHERE id = ?", (block_id,))
+    conn.commit()
+    conn.close()
+    return {"message": "Block deleted"}
+
+# Apartments API
+@api_router.get("/apartments")
+async def get_apartments(block_id: Optional[str] = None):
+    conn = get_db()
+    cursor = conn.cursor()
+    if block_id:
+        cursor.execute("""
+            SELECT a.*, b.name as block_name, s.name as site_name 
+            FROM apartments a 
+            LEFT JOIN blocks b ON a.block_id = b.id 
+            LEFT JOIN sites s ON b.site_id = s.id 
+            WHERE a.block_id = ? 
+            ORDER BY CAST(a.number AS INTEGER)
+        """, (block_id,))
+    else:
+        cursor.execute("""
+            SELECT a.*, b.name as block_name, s.name as site_name 
+            FROM apartments a 
+            LEFT JOIN blocks b ON a.block_id = b.id 
+            LEFT JOIN sites s ON b.site_id = s.id 
+            ORDER BY s.name, b.name, CAST(a.number AS INTEGER)
+        """)
+    apartments = [row_to_dict(row) for row in cursor.fetchall()]
+    conn.close()
+    return apartments
+
+@api_router.put("/apartments/{apt_id}")
+async def update_apartment(apt_id: str, apt: ApartmentUpdate):
+    conn = get_db()
+    cursor = conn.cursor()
+    updates = []
+    values = []
+    for field, value in apt.model_dump(exclude_unset=True).items():
+        updates.append(f"{field} = ?")
+        values.append(value)
+    if updates:
+        updates.append("updated_at = ?")
+        values.append(get_current_time())
+        values.append(apt_id)
+        cursor.execute(f"UPDATE apartments SET {', '.join(updates)} WHERE id = ?", values)
+        conn.commit()
+    cursor.execute("SELECT * FROM apartments WHERE id = ?", (apt_id,))
+    result = row_to_dict(cursor.fetchone())
+    conn.close()
+    return result
+
 # Cameras API
-@api_router.get("/cameras", response_model=List[Camera])
+@api_router.get("/cameras")
 async def get_cameras():
     conn = get_db()
     cursor = conn.cursor()
-    cursor.execute("SELECT * FROM cameras ORDER BY position ASC")
+    cursor.execute("""
+        SELECT c.*, g.name as gate_name 
+        FROM cameras c 
+        LEFT JOIN gates g ON c.gate_id = g.id 
+        ORDER BY c.position ASC
+    """)
     cameras = [row_to_dict(row) for row in cursor.fetchall()]
     conn.close()
     for cam in cameras:
         cam['is_active'] = bool(cam['is_active'])
     return cameras
 
-@api_router.get("/cameras/{camera_id}", response_model=Camera)
+@api_router.get("/cameras/{camera_id}")
 async def get_camera(camera_id: str):
     conn = get_db()
     cursor = conn.cursor()
@@ -363,11 +498,10 @@ async def get_camera(camera_id: str):
     result['is_active'] = bool(result['is_active'])
     return result
 
-@api_router.post("/cameras", response_model=Camera)
+@api_router.post("/cameras")
 async def create_camera(camera: CameraCreate):
     conn = get_db()
     cursor = conn.cursor()
-    # Check camera limit (max 4)
     cursor.execute("SELECT COUNT(*) FROM cameras")
     count = cursor.fetchone()[0]
     if count >= 4:
@@ -377,8 +511,9 @@ async def create_camera(camera: CameraCreate):
     camera_id = str(uuid.uuid4())
     now = get_current_time()
     cursor.execute(
-        "INSERT INTO cameras (id, name, site_id, stream_url, stream_type, is_active, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (camera_id, camera.name, camera.site_id, camera.stream_url, camera.stream_type, 1, camera.position, now, now)
+        """INSERT INTO cameras (id, name, gate_id, stream_type, stream_url, webcam_id, rtsp_username, rtsp_password, camera_type, is_active, position, created_at, updated_at) 
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (camera_id, camera.name, camera.gate_id, camera.stream_type, camera.stream_url, camera.webcam_id, camera.rtsp_username, camera.rtsp_password, camera.camera_type, 1, camera.position, now, now)
     )
     conn.commit()
     cursor.execute("SELECT * FROM cameras WHERE id = ?", (camera_id,))
@@ -387,7 +522,7 @@ async def create_camera(camera: CameraCreate):
     result['is_active'] = bool(result['is_active'])
     return result
 
-@api_router.put("/cameras/{camera_id}", response_model=Camera)
+@api_router.put("/cameras/{camera_id}")
 async def update_camera(camera_id: str, camera: CameraUpdate):
     conn = get_db()
     cursor = conn.cursor()
@@ -422,48 +557,52 @@ async def delete_camera(camera_id: str):
     return {"message": "Camera deleted"}
 
 # Plates API
-@api_router.get("/plates", response_model=List[Plate])
-async def get_plates(list_type: Optional[str] = None, site_id: Optional[str] = None):
+@api_router.get("/plates")
+async def get_plates(status: Optional[str] = None):
     conn = get_db()
     cursor = conn.cursor()
-    query = "SELECT * FROM plates WHERE 1=1"
+    query = """
+        SELECT p.*, a.number as apartment_number, b.name as block_name, s.name as site_name
+        FROM plates p
+        LEFT JOIN apartments a ON p.apartment_id = a.id
+        LEFT JOIN blocks b ON a.block_id = b.id
+        LEFT JOIN sites s ON b.site_id = s.id
+        WHERE 1=1
+    """
     params = []
-    if list_type:
-        query += " AND list_type = ?"
-        params.append(list_type)
-    if site_id:
-        query += " AND site_id = ?"
-        params.append(site_id)
-    query += " ORDER BY created_at DESC"
+    if status:
+        query += " AND p.status = ?"
+        params.append(status)
+    query += " ORDER BY p.created_at DESC"
     cursor.execute(query, params)
     plates = [row_to_dict(row) for row in cursor.fetchall()]
     conn.close()
     for plate in plates:
         plate['is_active'] = bool(plate['is_active'])
+        plate['plate_numbers'] = json.loads(plate['plate_numbers']) if plate['plate_numbers'] else []
     return plates
 
-@api_router.post("/plates", response_model=Plate)
+@api_router.post("/plates")
 async def create_plate(plate: PlateCreate):
     conn = get_db()
     cursor = conn.cursor()
     plate_id = str(uuid.uuid4())
     now = get_current_time()
-    try:
-        cursor.execute(
-            "INSERT INTO plates (id, plate_number, owner_name, vehicle_type, list_type, site_id, notes, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (plate_id, plate.plate_number.upper().replace(" ", ""), plate.owner_name, plate.vehicle_type, plate.list_type, plate.site_id, plate.notes, 1, now, now)
-        )
-        conn.commit()
-    except sqlite3.IntegrityError:
-        conn.close()
-        raise HTTPException(status_code=400, detail="Plate number already exists")
+    plate_numbers_json = json.dumps([p.upper().replace(" ", "").replace("-", "") for p in plate.plate_numbers])
+    cursor.execute(
+        """INSERT INTO plates (id, plate_numbers, owner_name, owner_surname, apartment_id, status, is_active, created_at, updated_at) 
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (plate_id, plate_numbers_json, plate.owner_name, plate.owner_surname, plate.apartment_id, plate.status, 1, now, now)
+    )
+    conn.commit()
     cursor.execute("SELECT * FROM plates WHERE id = ?", (plate_id,))
     result = row_to_dict(cursor.fetchone())
     conn.close()
     result['is_active'] = bool(result['is_active'])
+    result['plate_numbers'] = json.loads(result['plate_numbers'])
     return result
 
-@api_router.put("/plates/{plate_id}", response_model=Plate)
+@api_router.put("/plates/{plate_id}")
 async def update_plate(plate_id: str, plate: PlateUpdate):
     conn = get_db()
     cursor = conn.cursor()
@@ -472,26 +611,23 @@ async def update_plate(plate_id: str, plate: PlateUpdate):
     for field, value in plate.model_dump(exclude_unset=True).items():
         if field == 'is_active':
             value = 1 if value else 0
-        if field == 'plate_number' and value:
-            value = value.upper().replace(" ", "")
+        if field == 'plate_numbers' and value:
+            value = json.dumps([p.upper().replace(" ", "").replace("-", "") for p in value])
         updates.append(f"{field} = ?")
         values.append(value)
     if updates:
         updates.append("updated_at = ?")
         values.append(get_current_time())
         values.append(plate_id)
-        try:
-            cursor.execute(f"UPDATE plates SET {', '.join(updates)} WHERE id = ?", values)
-            conn.commit()
-        except sqlite3.IntegrityError:
-            conn.close()
-            raise HTTPException(status_code=400, detail="Plate number already exists")
+        cursor.execute(f"UPDATE plates SET {', '.join(updates)} WHERE id = ?", values)
+        conn.commit()
     cursor.execute("SELECT * FROM plates WHERE id = ?", (plate_id,))
     result = row_to_dict(cursor.fetchone())
     conn.close()
     if not result:
         raise HTTPException(status_code=404, detail="Plate not found")
     result['is_active'] = bool(result['is_active'])
+    result['plate_numbers'] = json.loads(result['plate_numbers'])
     return result
 
 @api_router.delete("/plates/{plate_id}")
@@ -504,7 +640,7 @@ async def delete_plate(plate_id: str):
     return {"message": "Plate deleted"}
 
 # Gates API
-@api_router.get("/gates", response_model=List[Gate])
+@api_router.get("/gates")
 async def get_gates():
     conn = get_db()
     cursor = conn.cursor()
@@ -513,33 +649,36 @@ async def get_gates():
     conn.close()
     for gate in gates:
         gate['is_active'] = bool(gate['is_active'])
+        gate['close_enabled'] = bool(gate['close_enabled'])
     return gates
 
-@api_router.post("/gates", response_model=Gate)
+@api_router.post("/gates")
 async def create_gate(gate: GateCreate):
     conn = get_db()
     cursor = conn.cursor()
     gate_id = str(uuid.uuid4())
     now = get_current_time()
     cursor.execute(
-        "INSERT INTO gates (id, name, site_id, ip_address, open_command, close_command, http_method, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (gate_id, gate.name, gate.site_id, gate.ip_address, gate.open_command, gate.close_command, gate.http_method, 1, now, now)
+        """INSERT INTO gates (id, name, ip_address, open_command, close_command, close_enabled, http_method, is_active, created_at, updated_at) 
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (gate_id, gate.name, gate.ip_address, gate.open_command, gate.close_command, 1 if gate.close_enabled else 0, gate.http_method, 1, now, now)
     )
     conn.commit()
     cursor.execute("SELECT * FROM gates WHERE id = ?", (gate_id,))
     result = row_to_dict(cursor.fetchone())
     conn.close()
     result['is_active'] = bool(result['is_active'])
+    result['close_enabled'] = bool(result['close_enabled'])
     return result
 
-@api_router.put("/gates/{gate_id}", response_model=Gate)
+@api_router.put("/gates/{gate_id}")
 async def update_gate(gate_id: str, gate: GateUpdate):
     conn = get_db()
     cursor = conn.cursor()
     updates = []
     values = []
     for field, value in gate.model_dump(exclude_unset=True).items():
-        if field == 'is_active':
+        if field in ['is_active', 'close_enabled']:
             value = 1 if value else 0
         updates.append(f"{field} = ?")
         values.append(value)
@@ -555,6 +694,7 @@ async def update_gate(gate_id: str, gate: GateUpdate):
     if not result:
         raise HTTPException(status_code=404, detail="Gate not found")
     result['is_active'] = bool(result['is_active'])
+    result['close_enabled'] = bool(result['close_enabled'])
     return result
 
 @api_router.delete("/gates/{gate_id}")
@@ -566,8 +706,8 @@ async def delete_gate(gate_id: str):
     conn.close()
     return {"message": "Gate deleted"}
 
-@api_router.post("/gates/{gate_id}/test")
-async def test_gate(gate_id: str, action: str = "open"):
+@api_router.post("/gates/{gate_id}/trigger")
+async def trigger_gate(gate_id: str, action: str = "open"):
     conn = get_db()
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM gates WHERE id = ?", (gate_id,))
@@ -590,14 +730,14 @@ async def test_gate(gate_id: str, action: str = "open"):
         return {"success": False, "error": str(e)}
 
 # Logs API
-@api_router.get("/logs", response_model=List[Log])
+@api_router.get("/logs")
 async def get_logs(
     limit: int = Query(default=50, le=500),
     offset: int = 0,
     date_from: Optional[str] = None,
     date_to: Optional[str] = None,
-    site_id: Optional[str] = None,
-    status: Optional[str] = None
+    status: Optional[str] = None,
+    direction: Optional[str] = None
 ):
     conn = get_db()
     cursor = conn.cursor()
@@ -609,12 +749,12 @@ async def get_logs(
     if date_to:
         query += " AND created_at <= ?"
         params.append(date_to)
-    if site_id:
-        query += " AND site_id = ?"
-        params.append(site_id)
     if status:
         query += " AND status = ?"
         params.append(status)
+    if direction:
+        query += " AND direction = ?"
+        params.append(direction)
     query += " ORDER BY created_at DESC LIMIT ? OFFSET ?"
     params.extend([limit, offset])
     cursor.execute(query, params)
@@ -622,43 +762,72 @@ async def get_logs(
     conn.close()
     return logs
 
-@api_router.post("/logs", response_model=Log)
+@api_router.post("/logs")
 async def create_log(log: LogCreate):
     conn = get_db()
     cursor = conn.cursor()
     log_id = str(uuid.uuid4())
     now = get_current_time()
     
-    # Get camera name
+    # Get plate info
+    normalized_plate = log.plate_number.upper().replace(" ", "").replace("-", "")
+    cursor.execute("SELECT * FROM plates WHERE plate_numbers LIKE ?", (f'%{normalized_plate}%',))
+    plate_row = cursor.fetchone()
+    plate = row_to_dict(plate_row) if plate_row else None
+    
+    owner_name = None
+    owner_surname = None
+    apartment_number = None
+    block_name = None
+    site_name = None
+    
+    if plate:
+        owner_name = plate.get('owner_name')
+        owner_surname = plate.get('owner_surname')
+        if plate.get('apartment_id'):
+            cursor.execute("""
+                SELECT a.number, b.name as block_name, s.name as site_name
+                FROM apartments a
+                LEFT JOIN blocks b ON a.block_id = b.id
+                LEFT JOIN sites s ON b.site_id = s.id
+                WHERE a.id = ?
+            """, (plate['apartment_id'],))
+            apt = cursor.fetchone()
+            if apt:
+                apartment_number = apt[0]
+                block_name = apt[1]
+                site_name = apt[2]
+    
+    # Get camera/gate names
     camera_name = None
+    gate_name = None
     if log.camera_id:
         cursor.execute("SELECT name FROM cameras WHERE id = ?", (log.camera_id,))
-        row = cursor.fetchone()
-        if row:
-            camera_name = row[0]
-    
-    # Get gate name
-    gate_name = None
+        cam = cursor.fetchone()
+        if cam:
+            camera_name = cam[0]
     if log.gate_id:
         cursor.execute("SELECT name FROM gates WHERE id = ?", (log.gate_id,))
-        row = cursor.fetchone()
-        if row:
-            gate_name = row[0]
-    
-    # Get site name
-    site_name = None
-    if log.site_id:
-        cursor.execute("SELECT name FROM sites WHERE id = ?", (log.site_id,))
-        row = cursor.fetchone()
-        if row:
-            site_name = row[0]
+        g = cursor.fetchone()
+        if g:
+            gate_name = g[0]
     
     cursor.execute(
-        "INSERT INTO logs (id, plate_number, camera_id, camera_name, gate_id, gate_name, site_id, site_name, action, status, confidence, image_url, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (log_id, log.plate_number, log.camera_id, camera_name, log.gate_id, gate_name, log.site_id, site_name, log.action, log.status, log.confidence, log.image_url, now)
+        """INSERT INTO logs (id, plate_number, owner_name, owner_surname, apartment_number, block_name, site_name, camera_id, camera_name, gate_id, gate_name, action, status, direction, confidence, image_url, created_at) 
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (log_id, normalized_plate, owner_name, owner_surname, apartment_number, block_name, site_name, log.camera_id, camera_name, log.gate_id, gate_name, log.action, log.status, log.direction, log.confidence, log.image_url, now)
     )
     conn.commit()
     cursor.execute("SELECT * FROM logs WHERE id = ?", (log_id,))
+    result = row_to_dict(cursor.fetchone())
+    conn.close()
+    return result
+
+@api_router.get("/logs/latest")
+async def get_latest_log():
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("SELECT * FROM logs ORDER BY created_at DESC LIMIT 1")
     result = row_to_dict(cursor.fetchone())
     conn.close()
     return result
@@ -669,23 +838,19 @@ async def get_system_status():
     conn = get_db()
     cursor = conn.cursor()
     
-    # Get camera stats
     cursor.execute("SELECT COUNT(*) FROM cameras WHERE is_active = 1")
     active_cameras = cursor.fetchone()[0]
     cursor.execute("SELECT COUNT(*) FROM cameras")
     total_cameras = cursor.fetchone()[0]
     
-    # Get today's logs count
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     cursor.execute("SELECT COUNT(*) FROM logs WHERE created_at LIKE ?", (f"{today}%",))
     today_logs = cursor.fetchone()[0]
     conn.close()
     
-    # System metrics
     memory = psutil.virtual_memory()
     disk = psutil.disk_usage('/')
     
-    # Check GPU availability (simplified)
     gpu_available = False
     try:
         import subprocess
@@ -715,7 +880,8 @@ async def get_daily_report(days: int = 7):
         SELECT DATE(created_at) as date, 
                COUNT(*) as total,
                SUM(CASE WHEN status = 'allowed' THEN 1 ELSE 0 END) as allowed,
-               SUM(CASE WHEN status = 'denied' THEN 1 ELSE 0 END) as denied
+               SUM(CASE WHEN status = 'denied' THEN 1 ELSE 0 END) as denied,
+               SUM(CASE WHEN status = 'guest' THEN 1 ELSE 0 END) as guest
         FROM logs 
         WHERE created_at >= datetime('now', ?)
         GROUP BY DATE(created_at)
@@ -776,49 +942,121 @@ async def update_setting(key: str, value: str = Query(...)):
     conn.close()
     return {"key": key, "value": value}
 
-# Check plate API (for OCR worker simulation)
+@api_router.put("/settings")
+async def update_settings(settings: dict):
+    conn = get_db()
+    cursor = conn.cursor()
+    for key, value in settings.items():
+        cursor.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (key, str(value)))
+    conn.commit()
+    conn.close()
+    return settings
+
+# Check plate API
 @api_router.post("/check-plate")
 async def check_plate(plate_number: str, camera_id: Optional[str] = None, confidence: float = 0.95, image_url: Optional[str] = None):
     conn = get_db()
     cursor = conn.cursor()
     
-    # Normalize plate number
     normalized_plate = plate_number.upper().replace(" ", "").replace("-", "")
     
-    # Check if plate exists in database
-    cursor.execute("SELECT * FROM plates WHERE plate_number = ? AND is_active = 1", (normalized_plate,))
-    plate = row_to_dict(cursor.fetchone())
+    # Check if plate exists
+    cursor.execute("SELECT * FROM plates WHERE plate_numbers LIKE ? AND is_active = 1", (f'%{normalized_plate}%',))
+    plate_row = cursor.fetchone()
+    plate = row_to_dict(plate_row) if plate_row else None
     
-    # Determine status
-    if plate:
-        if plate['list_type'] == 'whitelist':
-            status = 'allowed'
-            action = 'entry_allowed'
-        else:
-            status = 'denied'
-            action = 'entry_denied'
-    else:
-        status = 'unknown'
-        action = 'unknown_plate'
-    
-    # Get camera info
-    camera_name = None
+    # Get camera info for direction
+    direction = "entry"
     gate_id = None
-    site_id = None
     if camera_id:
-        cursor.execute("SELECT name, site_id FROM cameras WHERE id = ?", (camera_id,))
+        cursor.execute("SELECT camera_type, gate_id FROM cameras WHERE id = ?", (camera_id,))
+        cam = cursor.fetchone()
+        if cam:
+            direction = "exit" if cam[0] == "exit" else "entry"
+            gate_id = cam[1]
+    
+    # Check quota if enabled
+    quota_enabled = False
+    cursor.execute("SELECT value FROM settings WHERE key = 'quota_enabled'")
+    quota_setting = cursor.fetchone()
+    if quota_setting and quota_setting[0] == 'true':
+        quota_enabled = True
+    
+    status = "unknown"
+    action = "unknown_plate"
+    
+    if plate:
+        plate_status = plate.get('status', 'allowed')
+        if plate_status == 'allowed':
+            # Check quota
+            if quota_enabled and plate.get('apartment_id') and direction == "entry":
+                cursor.execute("SELECT quota, current_inside FROM apartments WHERE id = ?", (plate['apartment_id'],))
+                apt = cursor.fetchone()
+                if apt and apt[1] >= apt[0]:
+                    status = "denied"
+                    action = "quota_exceeded"
+                else:
+                    status = "allowed"
+                    action = "entry_allowed"
+                    # Update current_inside
+                    if apt:
+                        cursor.execute("UPDATE apartments SET current_inside = current_inside + 1 WHERE id = ?", (plate['apartment_id'],))
+            else:
+                status = "allowed"
+                action = "entry_allowed"
+        elif plate_status == 'guest':
+            status = "guest"
+            action = "guest_entry"
+        else:
+            status = "denied"
+            action = "blacklisted"
+    
+    # Handle exit - decrease counter
+    if quota_enabled and plate and plate.get('apartment_id') and direction == "exit":
+        cursor.execute("UPDATE apartments SET current_inside = MAX(0, current_inside - 1) WHERE id = ?", (plate['apartment_id'],))
+    
+    # Get owner info
+    owner_name = plate.get('owner_name') if plate else None
+    owner_surname = plate.get('owner_surname') if plate else None
+    apartment_number = None
+    block_name = None
+    site_name = None
+    
+    if plate and plate.get('apartment_id'):
+        cursor.execute("""
+            SELECT a.number, b.name, s.name
+            FROM apartments a
+            LEFT JOIN blocks b ON a.block_id = b.id
+            LEFT JOIN sites s ON b.site_id = s.id
+            WHERE a.id = ?
+        """, (plate['apartment_id'],))
+        apt_info = cursor.fetchone()
+        if apt_info:
+            apartment_number = apt_info[0]
+            block_name = apt_info[1]
+            site_name = apt_info[2]
+    
+    # Create log
+    log_id = str(uuid.uuid4())
+    now = get_current_time()
+    camera_name = None
+    gate_name = None
+    
+    if camera_id:
+        cursor.execute("SELECT name FROM cameras WHERE id = ?", (camera_id,))
         cam = cursor.fetchone()
         if cam:
             camera_name = cam[0]
-            site_id = cam[1]
-    
-    # Create log entry
-    log_id = str(uuid.uuid4())
-    now = get_current_time()
+    if gate_id:
+        cursor.execute("SELECT name FROM gates WHERE id = ?", (gate_id,))
+        g = cursor.fetchone()
+        if g:
+            gate_name = g[0]
     
     cursor.execute(
-        "INSERT INTO logs (id, plate_number, camera_id, camera_name, gate_id, gate_name, site_id, site_name, action, status, confidence, image_url, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (log_id, normalized_plate, camera_id, camera_name, gate_id, None, site_id, None, action, status, confidence, image_url, now)
+        """INSERT INTO logs (id, plate_number, owner_name, owner_surname, apartment_number, block_name, site_name, camera_id, camera_name, gate_id, gate_name, action, status, direction, confidence, image_url, created_at) 
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (log_id, normalized_plate, owner_name, owner_surname, apartment_number, block_name, site_name, camera_id, camera_name, gate_id, gate_name, action, status, direction, confidence, image_url, now)
     )
     conn.commit()
     conn.close()
@@ -828,14 +1066,94 @@ async def check_plate(plate_number: str, camera_id: Optional[str] = None, confid
         "status": status,
         "action": action,
         "confidence": confidence,
-        "owner_name": plate['owner_name'] if plate else None,
-        "list_type": plate['list_type'] if plate else None
+        "owner_name": owner_name,
+        "owner_surname": owner_surname,
+        "apartment_number": apartment_number,
+        "block_name": block_name,
+        "site_name": site_name,
+        "direction": direction,
+        "gate_id": gate_id
     }
+
+# Export API
+@api_router.get("/export/all")
+async def export_all_data():
+    conn = get_db()
+    cursor = conn.cursor()
+    
+    output = io.StringIO()
+    
+    # Sites
+    output.write("=== SITES ===\n")
+    output.write("id,name,address,description,welcome_message,goodbye_message\n")
+    cursor.execute("SELECT * FROM sites")
+    for row in cursor.fetchall():
+        r = row_to_dict(row)
+        output.write(f"{r['id']},{r['name']},{r.get('address','')},{r.get('description','')},{r.get('welcome_message','')},{r.get('goodbye_message','')}\n")
+    
+    # Blocks
+    output.write("\n=== BLOCKS ===\n")
+    output.write("id,site_id,name,apartment_count\n")
+    cursor.execute("SELECT * FROM blocks")
+    for row in cursor.fetchall():
+        r = row_to_dict(row)
+        output.write(f"{r['id']},{r['site_id']},{r['name']},{r['apartment_count']}\n")
+    
+    # Apartments
+    output.write("\n=== APARTMENTS ===\n")
+    output.write("id,block_id,number,quota\n")
+    cursor.execute("SELECT * FROM apartments")
+    for row in cursor.fetchall():
+        r = row_to_dict(row)
+        output.write(f"{r['id']},{r['block_id']},{r['number']},{r['quota']}\n")
+    
+    # Plates
+    output.write("\n=== PLATES ===\n")
+    output.write("id,plate_numbers,owner_name,owner_surname,apartment_id,status\n")
+    cursor.execute("SELECT * FROM plates")
+    for row in cursor.fetchall():
+        r = row_to_dict(row)
+        output.write(f"{r['id']},{r['plate_numbers']},{r.get('owner_name','')},{r.get('owner_surname','')},{r.get('apartment_id','')},{r['status']}\n")
+    
+    conn.close()
+    
+    output.seek(0)
+    return StreamingResponse(
+        iter([output.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=plategate_export.csv"}
+    )
+
+@api_router.post("/import/plates")
+async def import_plates(file: UploadFile = File(...)):
+    content = await file.read()
+    decoded = content.decode('utf-8')
+    reader = csv.DictReader(io.StringIO(decoded))
+    
+    conn = get_db()
+    cursor = conn.cursor()
+    now = get_current_time()
+    count = 0
+    
+    for row in reader:
+        plate_id = str(uuid.uuid4())
+        plate_numbers = json.dumps([row.get('plate_number', '').upper().replace(" ", "")])
+        cursor.execute(
+            """INSERT OR REPLACE INTO plates (id, plate_numbers, owner_name, owner_surname, apartment_id, status, is_active, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)""",
+            (plate_id, plate_numbers, row.get('owner_name'), row.get('owner_surname'), row.get('apartment_id'), row.get('status', 'allowed'), now, now)
+        )
+        count += 1
+    
+    conn.commit()
+    conn.close()
+    
+    return {"message": f"Imported {count} plates"}
 
 # Root endpoint
 @api_router.get("/")
 async def root():
-    return {"message": "PlateGate API v1.0", "status": "running"}
+    return {"message": "PlateGate API v2.0", "status": "running"}
 
 # Include router
 app.include_router(api_router)
