@@ -768,7 +768,7 @@ async def get_settings():
     return settings
 
 @api_router.put("/settings/{key}")
-async def update_setting(key: str, value: str):
+async def update_setting(key: str, value: str = Query(...)):
     conn = get_db()
     cursor = conn.cursor()
     cursor.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (key, value))
