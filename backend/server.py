@@ -1,5 +1,5 @@
 from fastapi import FastAPI, APIRouter, HTTPException, Query, UploadFile, File
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse, Response
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 import os
@@ -17,6 +17,17 @@ import asyncio
 from contextlib import asynccontextmanager
 import io
 import csv
+import base64
+import threading
+
+# OCR and Stream imports
+try:
+    from ocr_worker import get_ocr, get_stream_processor, PlateOCR
+    from stream_manager import get_stream_manager, StreamManager
+    OCR_AVAILABLE = True
+except ImportError as e:
+    logging.warning(f"OCR/Stream modules not available: {e}")
+    OCR_AVAILABLE = False
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
