@@ -48,7 +48,7 @@ export default function Plates() {
     owner_name: '',
     vehicle_type: 'car',
     list_type: 'whitelist',
-    site_id: '',
+    site_id: 'none',
     notes: '',
   });
 
@@ -81,7 +81,7 @@ export default function Plates() {
         owner_name: plate.owner_name || '',
         vehicle_type: plate.vehicle_type || 'car',
         list_type: plate.list_type,
-        site_id: plate.site_id || '',
+        site_id: plate.site_id || 'none',
         notes: plate.notes || '',
       });
     } else {
@@ -91,7 +91,7 @@ export default function Plates() {
         owner_name: '',
         vehicle_type: 'car',
         list_type: 'whitelist',
-        site_id: '',
+        site_id: 'none',
         notes: '',
       });
     }
@@ -103,7 +103,7 @@ export default function Plates() {
     try {
       const data = {
         ...formData,
-        site_id: formData.site_id || null,
+        site_id: formData.site_id === 'none' ? null : formData.site_id,
       };
       if (selectedPlate) {
         await platesApi.update(selectedPlate.id, data);
@@ -382,7 +382,7 @@ export default function Plates() {
                   <SelectValue placeholder="Site seçin" />
                 </SelectTrigger>
                 <SelectContent className="bg-zinc-800 border-zinc-700">
-                  <SelectItem value="">Tüm siteler</SelectItem>
+                  <SelectItem value="none">Tüm siteler</SelectItem>
                   {sites.map((site) => (
                     <SelectItem key={site.id} value={site.id}>
                       {site.name}

@@ -74,7 +74,7 @@ export default function Cameras() {
         name: camera.name,
         stream_url: camera.stream_url,
         stream_type: camera.stream_type,
-        site_id: camera.site_id || '',
+        site_id: camera.site_id || 'none',
         position: camera.position,
       });
     } else {
@@ -87,7 +87,7 @@ export default function Cameras() {
         name: '',
         stream_url: '',
         stream_type: 'rtsp',
-        site_id: '',
+        site_id: 'none',
         position: cameras.length,
       });
     }
@@ -99,7 +99,7 @@ export default function Cameras() {
     try {
       const data = {
         ...formData,
-        site_id: formData.site_id || null,
+        site_id: formData.site_id === 'none' ? null : formData.site_id,
       };
       if (selectedCamera) {
         await camerasApi.update(selectedCamera.id, data);
@@ -289,7 +289,7 @@ export default function Cameras() {
                     <SelectValue placeholder="Site seçin" />
                   </SelectTrigger>
                   <SelectContent className="bg-zinc-800 border-zinc-700">
-                    <SelectItem value="">Seçilmedi</SelectItem>
+                    <SelectItem value="none">Seçilmedi</SelectItem>
                     {sites.map((site) => (
                       <SelectItem key={site.id} value={site.id}>
                         {site.name}

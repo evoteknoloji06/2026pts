@@ -77,7 +77,7 @@ export default function Gates() {
         open_command: gate.open_command,
         close_command: gate.close_command || '',
         http_method: gate.http_method,
-        site_id: gate.site_id || '',
+        site_id: gate.site_id || 'none',
       });
     } else {
       setSelectedGate(null);
@@ -87,7 +87,7 @@ export default function Gates() {
         open_command: '',
         close_command: '',
         http_method: 'GET',
-        site_id: '',
+        site_id: 'none',
       });
     }
     setDialogOpen(true);
@@ -98,7 +98,7 @@ export default function Gates() {
     try {
       const data = {
         ...formData,
-        site_id: formData.site_id || null,
+        site_id: formData.site_id === 'none' ? null : formData.site_id,
         close_command: formData.close_command || null,
       };
       if (selectedGate) {
@@ -397,7 +397,7 @@ export default function Gates() {
                     <SelectValue placeholder="Site seçin" />
                   </SelectTrigger>
                   <SelectContent className="bg-zinc-800 border-zinc-700">
-                    <SelectItem value="">Seçilmedi</SelectItem>
+                    <SelectItem value="none">Seçilmedi</SelectItem>
                     {sites.map((site) => (
                       <SelectItem key={site.id} value={site.id}>
                         {site.name}
