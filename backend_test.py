@@ -458,7 +458,7 @@ class PlateGateAPITester:
             self.test_system_status()
             
             # CRUD operations
-            self.test_sites_crud()
+            self.test_hierarchy_crud()
             self.test_cameras_crud()
             self.test_plates_crud()
             self.test_gates_crud()
