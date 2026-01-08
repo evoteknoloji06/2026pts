@@ -248,13 +248,13 @@ class PlateGateAPITester:
             self.created_resources['gates'].append(gate['id'])
             self.log_test("Create Gate", True, f"Created: {gate['name']}", gate)
             
-            # Test gate (this will likely fail due to invalid IP, but should return proper response)
-            success, response, error = self.make_request('POST', f'/gates/{gate["id"]}/test', params={'action': 'open'})
+            # Test gate trigger (this will likely fail due to invalid IP, but should return proper response)
+            success, response, error = self.make_request('POST', f'/gates/{gate["id"]}/trigger', params={'action': 'open'})
             if response:  # Accept both success and failure as valid responses
                 test_result = response.json()
-                self.log_test("Test Gate Command", True, f"Test response received: {test_result.get('success', False)}")
+                self.log_test("Test Gate Trigger", True, f"Trigger response received: {test_result.get('success', False)}")
             else:
-                self.log_test("Test Gate Command", False, error or "Test failed")
+                self.log_test("Test Gate Trigger", False, error or "Trigger failed")
             
             # Get all gates
             success, response, error = self.make_request('GET', '/gates')
