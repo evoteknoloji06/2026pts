@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useLanguage } from '../context/LanguageContext';
-import { camerasApi, sitesApi } from '../lib/api';
+import { camerasApi, gatesApi } from '../lib/api';
 import { toast } from 'sonner';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
@@ -30,32 +30,36 @@ import {
   AlertDialogTitle,
 } from '../components/ui/alert-dialog';
 import CameraFeed from '../components/CameraFeed';
-import { Plus, Edit, Trash2, Camera, Video, Webcam, AlertTriangle } from 'lucide-react';
+import { Plus, Edit, Trash2, Camera, Video, Webcam, AlertTriangle, LogIn, LogOut } from 'lucide-react';
 
 export default function Cameras() {
   const { t } = useLanguage();
   const [cameras, setCameras] = useState([]);
-  const [sites, setSites] = useState([]);
+  const [gates, setGates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [selectedCamera, setSelectedCamera] = useState(null);
   const [formData, setFormData] = useState({
     name: '',
-    stream_url: '',
     stream_type: 'rtsp',
-    site_id: '',
+    stream_url: '',
+    webcam_id: '0',
+    rtsp_username: '',
+    rtsp_password: '',
+    gate_id: 'none',
+    camera_type: 'entry',
     position: 0,
   });
 
   const fetchData = useCallback(async () => {
     try {
-      const [camerasRes, sitesRes] = await Promise.all([
+      const [camerasRes, gatesRes] = await Promise.all([
         camerasApi.getAll(),
-        sitesApi.getAll(),
+        gatesApi.getAll(),
       ]);
       setCameras(camerasRes.data);
-      setSites(sitesRes.data);
+      setGates(gatesRes.data);
     } catch (error) {
       toast.error(t('errorOccurred'));
     } finally {
@@ -72,22 +76,30 @@ export default function Cameras() {
       setSelectedCamera(camera);
       setFormData({
         name: camera.name,
-        stream_url: camera.stream_url,
         stream_type: camera.stream_type,
-        site_id: camera.site_id || 'none',
+        stream_url: camera.stream_url || '',
+        webcam_id: camera.webcam_id || '0',
+        rtsp_username: camera.rtsp_username || '',
+        rtsp_password: camera.rtsp_password || '',
+        gate_id: camera.gate_id || 'none',
+        camera_type: camera.camera_type || 'entry',
         position: camera.position,
       });
     } else {
       if (cameras.length >= 4) {
-        toast.error(t('maxCamerasReached'));
+        toast.error('Maksimum 4 kamera eklenebilir');
         return;
       }
       setSelectedCamera(null);
       setFormData({
         name: '',
-        stream_url: '',
         stream_type: 'rtsp',
-        site_id: 'none',
+        stream_url: '',
+        webcam_id: '0',
+        rtsp_username: '',
+        rtsp_password: '',
+        gate_id: 'none',
+        camera_type: 'entry',
         position: cameras.length,
       });
     }
@@ -98,15 +110,22 @@ export default function Cameras() {
     e.preventDefault();
     try {
       const data = {
-        ...formData,
-        site_id: formData.site_id === 'none' ? null : formData.site_id,
+        name: formData.name,
+        stream_type: formData.stream_type,
+        stream_url: formData.stream_type === 'rtsp' ? formData.stream_url : null,
+        webcam_id: formData.stream_type === 'webcam' ? formData.webcam_id : null,
+        rtsp_username: formData.stream_type === 'rtsp' ? formData.rtsp_username : null,
+        rtsp_password: formData.stream_type === 'rtsp' ? formData.rtsp_password : null,
+        gate_id: formData.gate_id === 'none' ? null : formData.gate_id,
+        camera_type: formData.camera_type,
+        position: formData.position,
       };
       if (selectedCamera) {
         await camerasApi.update(selectedCamera.id, data);
-        toast.success(t('savedSuccessfully'));
+        toast.success('Kamera guncellendi');
       } else {
         await camerasApi.create(data);
-        toast.success(t('savedSuccessfully'));
+        toast.success('Kamera eklendi');
       }
       setDialogOpen(false);
       fetchData();
@@ -118,7 +137,7 @@ export default function Cameras() {
   const handleDelete = async () => {
     try {
       await camerasApi.delete(selectedCamera.id);
-      toast.success(t('deletedSuccessfully'));
+      toast.success('Kamera silindi');
       setDeleteDialogOpen(false);
       setSelectedCamera(null);
       fetchData();
@@ -150,10 +169,10 @@ export default function Cameras() {
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold text-white tracking-tight" style={{ fontFamily: 'var(--font-heading)' }}>
-            {t('cameras')}
+            Kameralar
           </h1>
           <p className="text-sm text-zinc-500 mt-1">
-            {cameras.length}/4 {t('cameras').toLowerCase()}
+            {cameras.length}/4 kamera
           </p>
         </div>
         <Button
@@ -163,7 +182,7 @@ export default function Cameras() {
           data-testid="add-camera-btn"
         >
           <Plus size={18} className="mr-2" />
-          {t('addCamera')}
+          Kamera Ekle
         </Button>
       </div>
 
@@ -173,6 +192,17 @@ export default function Cameras() {
           {cameras.map((camera) => (
             <div key={camera.id} className="relative group">
               <CameraFeed camera={camera} />
+              {/* Camera type badge */}
+              <div className="absolute top-3 left-16 z-10">
+                <span className={`flex items-center gap-1 text-xs px-2 py-1 rounded ${
+                  camera.camera_type === 'entry' 
+                    ? 'bg-emerald-500/20 text-emerald-400' 
+                    : 'bg-amber-500/20 text-amber-400'
+                }`}>
+                  {camera.camera_type === 'entry' ? <LogIn size={12} /> : <LogOut size={12} />}
+                  {camera.camera_type === 'entry' ? 'Giris' : 'Cikis'}
+                </span>
+              </div>
               {/* Action buttons overlay */}
               <div className="absolute top-3 right-14 flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
                 <button
@@ -202,7 +232,9 @@ export default function Cameras() {
                     <Video size={14} className="text-zinc-500" />
                   )}
                   <span className="text-zinc-400 font-mono truncate max-w-[200px]">
-                    {camera.stream_url}
+                    {camera.stream_type === 'webcam' 
+                      ? `Webcam ID: ${camera.webcam_id}` 
+                      : camera.stream_url}
                   </span>
                 </div>
                 <button
@@ -214,58 +246,53 @@ export default function Cameras() {
                   }`}
                   data-testid={`toggle-camera-${camera.id}`}
                 >
-                  {camera.is_active ? t('active') : t('inactive')}
+                  {camera.is_active ? 'Aktif' : 'Pasif'}
                 </button>
               </div>
+              {/* Gate info */}
+              {camera.gate_name && (
+                <div className="mt-1 text-xs text-zinc-500">
+                  Bagli Kapi: <span className="text-zinc-400">{camera.gate_name}</span>
+                </div>
+              )}
             </div>
           ))}
         </div>
       ) : (
         <div className="flex flex-col items-center justify-center py-20 bg-zinc-900/30 border border-zinc-800 rounded-xl">
           <Camera size={64} className="text-zinc-700 mb-4" />
-          <h3 className="text-lg font-medium text-zinc-400 mb-2">Kamera Bulunamadı</h3>
-          <p className="text-sm text-zinc-500 mb-4">Sisteme kamera ekleyerek başlayın</p>
+          <h3 className="text-lg font-medium text-zinc-400 mb-2">Kamera Bulunamadi</h3>
+          <p className="text-sm text-zinc-500 mb-4">Sisteme kamera ekleyerek baslayin</p>
           <Button onClick={() => handleOpenDialog()} className="bg-blue-600 hover:bg-blue-500">
             <Plus size={18} className="mr-2" />
-            {t('addCamera')}
+            Kamera Ekle
           </Button>
         </div>
       )}
 
       {/* Add/Edit Dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="bg-zinc-900 border-zinc-800 text-white">
+        <DialogContent className="bg-zinc-900 border-zinc-800 text-white max-w-lg">
           <DialogHeader>
-            <DialogTitle>{selectedCamera ? t('editCamera') : t('addCamera')}</DialogTitle>
+            <DialogTitle>{selectedCamera ? 'Kamera Duzenle' : 'Kamera Ekle'}</DialogTitle>
           </DialogHeader>
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="name">{t('cameraName')}</Label>
+              <Label htmlFor="name">Kamera Adi</Label>
               <Input
                 id="name"
                 value={formData.name}
                 onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                placeholder="Giriş Kamera 1"
+                placeholder="Giris Kamera 1"
                 className="bg-zinc-800 border-zinc-700"
                 required
                 data-testid="camera-name-input"
               />
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="stream_url">{t('streamUrl')}</Label>
-              <Input
-                id="stream_url"
-                value={formData.stream_url}
-                onChange={(e) => setFormData({ ...formData, stream_url: e.target.value })}
-                placeholder="rtsp://192.168.1.100:554/stream"
-                className="bg-zinc-800 border-zinc-700 font-mono text-sm"
-                required
-                data-testid="camera-url-input"
-              />
-            </div>
+            
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label>{t('streamType')}</Label>
+                <Label>Akis Tipi</Label>
                 <Select
                   value={formData.stream_type}
                   onValueChange={(value) => setFormData({ ...formData, stream_type: value })}
@@ -274,37 +301,109 @@ export default function Cameras() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent className="bg-zinc-800 border-zinc-700">
-                    <SelectItem value="rtsp">{t('rtsp')}</SelectItem>
-                    <SelectItem value="webcam">{t('webcam')}</SelectItem>
+                    <SelectItem value="rtsp">RTSP</SelectItem>
+                    <SelectItem value="webcam">Webcam</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label>{t('site')}</Label>
+                <Label>Kamera Tipi</Label>
                 <Select
-                  value={formData.site_id}
-                  onValueChange={(value) => setFormData({ ...formData, site_id: value })}
+                  value={formData.camera_type}
+                  onValueChange={(value) => setFormData({ ...formData, camera_type: value })}
                 >
-                  <SelectTrigger className="bg-zinc-800 border-zinc-700" data-testid="camera-site-select">
-                    <SelectValue placeholder="Site seçin" />
+                  <SelectTrigger className="bg-zinc-800 border-zinc-700" data-testid="camera-direction-select">
+                    <SelectValue />
                   </SelectTrigger>
                   <SelectContent className="bg-zinc-800 border-zinc-700">
-                    <SelectItem value="none">Seçilmedi</SelectItem>
-                    {sites.map((site) => (
-                      <SelectItem key={site.id} value={site.id}>
-                        {site.name}
-                      </SelectItem>
-                    ))}
+                    <SelectItem value="entry">Giris Kamerasi</SelectItem>
+                    <SelectItem value="exit">Cikis Kamerasi</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
             </div>
+
+            {formData.stream_type === 'webcam' ? (
+              <div className="space-y-2">
+                <Label htmlFor="webcam_id">Webcam ID</Label>
+                <Input
+                  id="webcam_id"
+                  value={formData.webcam_id}
+                  onChange={(e) => setFormData({ ...formData, webcam_id: e.target.value })}
+                  placeholder="0"
+                  className="bg-zinc-800 border-zinc-700 font-mono"
+                  data-testid="camera-webcam-id-input"
+                />
+                <p className="text-xs text-zinc-500">Varsayilan: 0 (birinci webcam)</p>
+              </div>
+            ) : (
+              <>
+                <div className="space-y-2">
+                  <Label htmlFor="stream_url">RTSP Adresi</Label>
+                  <Input
+                    id="stream_url"
+                    value={formData.stream_url}
+                    onChange={(e) => setFormData({ ...formData, stream_url: e.target.value })}
+                    placeholder="rtsp://192.168.1.100:554/stream"
+                    className="bg-zinc-800 border-zinc-700 font-mono text-sm"
+                    data-testid="camera-url-input"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="rtsp_username">Kullanici Adi</Label>
+                    <Input
+                      id="rtsp_username"
+                      value={formData.rtsp_username}
+                      onChange={(e) => setFormData({ ...formData, rtsp_username: e.target.value })}
+                      placeholder="admin"
+                      className="bg-zinc-800 border-zinc-700"
+                      data-testid="camera-username-input"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="rtsp_password">Sifre</Label>
+                    <Input
+                      id="rtsp_password"
+                      type="password"
+                      value={formData.rtsp_password}
+                      onChange={(e) => setFormData({ ...formData, rtsp_password: e.target.value })}
+                      placeholder="******"
+                      className="bg-zinc-800 border-zinc-700"
+                      data-testid="camera-password-input"
+                    />
+                  </div>
+                </div>
+              </>
+            )}
+
+            <div className="space-y-2">
+              <Label>Bagli Kapi (Tetiklenecek)</Label>
+              <Select
+                value={formData.gate_id}
+                onValueChange={(value) => setFormData({ ...formData, gate_id: value })}
+              >
+                <SelectTrigger className="bg-zinc-800 border-zinc-700" data-testid="camera-gate-select">
+                  <SelectValue placeholder="Kapi secin" />
+                </SelectTrigger>
+                <SelectContent className="bg-zinc-800 border-zinc-700">
+                  <SelectItem value="none">Kapi Secilmedi</SelectItem>
+                  {gates.map((gate) => (
+                    <SelectItem key={gate.id} value={gate.id}>
+                      {gate.name} ({gate.ip_address})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-zinc-500">Plaka okundugunda bu kapi tetiklenir</p>
+            </div>
+
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>
-                {t('cancel')}
+                Iptal
               </Button>
               <Button type="submit" className="bg-blue-600 hover:bg-blue-500" data-testid="save-camera-btn">
-                {t('save')}
+                Kaydet
               </Button>
             </DialogFooter>
           </form>
@@ -317,22 +416,22 @@ export default function Cameras() {
           <AlertDialogHeader>
             <AlertDialogTitle className="text-white flex items-center gap-2">
               <AlertTriangle className="text-red-500" size={20} />
-              {t('confirmDelete')}
+              Silmek istediginize emin misiniz?
             </AlertDialogTitle>
             <AlertDialogDescription className="text-zinc-400">
-              "{selectedCamera?.name}" kamerasını silmek istediğinize emin misiniz?
+              "{selectedCamera?.name}" kamerasini silmek istediginize emin misiniz?
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel className="bg-zinc-800 border-zinc-700 text-white hover:bg-zinc-700">
-              {t('cancel')}
+              Iptal
             </AlertDialogCancel>
             <AlertDialogAction
               onClick={handleDelete}
               className="bg-red-600 hover:bg-red-500"
               data-testid="confirm-delete-btn"
             >
-              {t('delete')}
+              Sil
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
