@@ -1161,10 +1161,154 @@ async def import_plates(file: UploadFile = File(...)):
     
     return {"message": f"Imported {count} plates"}
 
+# OCR API Endpoints
+@api_router.post("/ocr/read")
+async def ocr_read_plate(file: UploadFile = File(...)):
+    """Read plate from uploaded image"""
+    if not OCR_AVAILABLE:
+        raise HTTPException(status_code=503, detail="OCR not available")
+    
+    try:
+        contents = await file.read()
+        ocr = get_ocr()
+        plate, confidence = ocr.read_plate_from_bytes(contents)
+        
+        if plate:
+            return {
+                "success": True,
+                "plate_number": plate,
+                "confidence": confidence
+            }
+        else:
+            return {
+                "success": False,
+                "message": "No plate detected"
+            }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.get("/ocr/status")
+async def ocr_status():
+    """Get OCR engine status"""
+    if not OCR_AVAILABLE:
+        return {
+            "available": False,
+            "gpu": False,
+            "message": "OCR module not loaded"
+        }
+    
+    try:
+        ocr = get_ocr()
+        return {
+            "available": ocr.reader is not None,
+            "gpu": ocr.gpu_available,
+            "message": "OCR ready"
+        }
+    except Exception as e:
+        return {
+            "available": False,
+            "gpu": False,
+            "message": str(e)
+        }
+
+# Stream API Endpoints
+@api_router.post("/stream/start/{camera_id}")
+async def start_stream(camera_id: str):
+    """Start stream for a camera"""
+    if not OCR_AVAILABLE:
+        raise HTTPException(status_code=503, detail="Stream manager not available")
+    
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("SELECT * FROM cameras WHERE id = ?", (camera_id,))
+    camera = row_to_dict(cursor.fetchone())
+    conn.close()
+    
+    if not camera:
+        raise HTTPException(status_code=404, detail="Camera not found")
+    
+    try:
+        manager = get_stream_manager()
+        success = manager.add_camera(
+            camera_id=camera_id,
+            stream_url=camera.get('stream_url'),
+            stream_type=camera.get('stream_type', 'rtsp'),
+            webcam_id=camera.get('webcam_id', '0'),
+            username=camera.get('rtsp_username'),
+            password=camera.get('rtsp_password')
+        )
+        
+        if success:
+            return {"success": True, "message": f"Stream started for {camera_id}"}
+        else:
+            return {"success": False, "message": "Stream already running or failed"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.post("/stream/stop/{camera_id}")
+async def stop_stream(camera_id: str):
+    """Stop stream for a camera"""
+    if not OCR_AVAILABLE:
+        raise HTTPException(status_code=503, detail="Stream manager not available")
+    
+    try:
+        manager = get_stream_manager()
+        manager.remove_camera(camera_id)
+        return {"success": True, "message": f"Stream stopped for {camera_id}"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.get("/stream/frame/{camera_id}")
+async def get_stream_frame(camera_id: str):
+    """Get current frame from camera as JPEG"""
+    if not OCR_AVAILABLE:
+        raise HTTPException(status_code=503, detail="Stream manager not available")
+    
+    try:
+        manager = get_stream_manager()
+        frame_bytes = manager.get_frame(camera_id)
+        
+        if frame_bytes:
+            return Response(content=frame_bytes, media_type="image/jpeg")
+        else:
+            raise HTTPException(status_code=404, detail="No frame available")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.get("/stream/frame64/{camera_id}")
+async def get_stream_frame_base64(camera_id: str):
+    """Get current frame as base64"""
+    if not OCR_AVAILABLE:
+        return {"frame": None, "error": "Stream manager not available"}
+    
+    try:
+        manager = get_stream_manager()
+        frame_b64 = manager.get_frame_base64(camera_id)
+        
+        return {"frame": frame_b64}
+    except Exception as e:
+        return {"frame": None, "error": str(e)}
+
+@api_router.get("/stream/status")
+async def get_all_stream_status():
+    """Get status of all streams"""
+    if not OCR_AVAILABLE:
+        return {"streams": {}, "available": False}
+    
+    try:
+        manager = get_stream_manager()
+        return {"streams": manager.get_all_status(), "available": True}
+    except Exception as e:
+        return {"streams": {}, "available": False, "error": str(e)}
+
 # Root endpoint
 @api_router.get("/")
 async def root():
-    return {"message": "PlateGate API v2.0", "status": "running"}
+    return {
+        "message": "PlateGate API v2.0", 
+        "status": "running",
+        "ocr_available": OCR_AVAILABLE
+    }
 
 # Include router
 app.include_router(api_router)
