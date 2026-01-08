@@ -17,6 +17,20 @@ export const sitesApi = {
   delete: (id) => api.delete(`/sites/${id}`),
 };
 
+// Blocks API
+export const blocksApi = {
+  getAll: (siteId) => api.get('/blocks', { params: { site_id: siteId } }),
+  create: (data) => api.post('/blocks', data),
+  update: (id, data) => api.put(`/blocks/${id}`, data),
+  delete: (id) => api.delete(`/blocks/${id}`),
+};
+
+// Apartments API
+export const apartmentsApi = {
+  getAll: (blockId) => api.get('/apartments', { params: { block_id: blockId } }),
+  update: (id, data) => api.put(`/apartments/${id}`, data),
+};
+
 // Cameras API
 export const camerasApi = {
   getAll: () => api.get('/cameras'),
@@ -40,13 +54,14 @@ export const gatesApi = {
   create: (data) => api.post('/gates', data),
   update: (id, data) => api.put(`/gates/${id}`, data),
   delete: (id) => api.delete(`/gates/${id}`),
-  test: (id, action) => api.post(`/gates/${id}/test`, null, { params: { action } }),
+  trigger: (id, action) => api.post(`/gates/${id}/trigger`, null, { params: { action } }),
 };
 
 // Logs API
 export const logsApi = {
   getAll: (params) => api.get('/logs', { params }),
   create: (data) => api.post('/logs', data),
+  getLatest: () => api.get('/logs/latest'),
 };
 
 // System API
@@ -65,9 +80,10 @@ export const reportsApi = {
 export const settingsApi = {
   getAll: () => api.get('/settings'),
   update: (key, value) => api.put(`/settings/${key}`, null, { params: { value } }),
+  updateAll: (settings) => api.put('/settings', settings),
 };
 
-// Check Plate API (for testing)
+// Check Plate API
 export const checkPlateApi = {
   check: (plateNumber, cameraId, confidence, imageUrl) => 
     api.post('/check-plate', null, { 
@@ -78,6 +94,18 @@ export const checkPlateApi = {
         image_url: imageUrl 
       } 
     }),
+};
+
+// Export/Import API
+export const dataApi = {
+  exportAll: () => api.get('/export/all', { responseType: 'blob' }),
+  importPlates: (file) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return api.post('/import/plates', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    });
+  },
 };
 
 export default api;

@@ -9,6 +9,7 @@ import Sites from "./pages/Sites";
 import Logs from "./pages/Logs";
 import Reports from "./pages/Reports";
 import Settings from "./pages/Settings";
+import LCDDisplay from "./pages/LCDDisplay";
 import { LanguageProvider } from "./context/LanguageContext";
 import "./App.css";
 
@@ -27,6 +28,7 @@ function App() {
             <Route path="reports" element={<Reports />} />
             <Route path="settings" element={<Settings />} />
           </Route>
+          <Route path="/lcd" element={<LCDDisplay />} />
         </Routes>
         <Toaster richColors position="top-right" />
       </BrowserRouter>
