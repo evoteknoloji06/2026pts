@@ -1,0 +1,114 @@
+{
+  "identity": {
+    "persona": "E1 - The Anti-AI Designer",
+    "mission": "Create a commercial-grade, high-performance License Plate Recognition (LPR) dashboard that feels like a 'Cyber-Physical Control Room'.",
+    "principles": [
+      "Fusion over Imitation: Mix 'Military HUD' precision with 'SaaS' usability.",
+      "Emotion First: Evoke feelings of Security, Authority, and Reliability.",
+      "Content is King: The 'Live Feed' and 'License Plate' are the heroes.",
+      "Zoom In: High fidelity details on plate captures.",
+      "Negative Space: Use dense grids for data, but spacious layouts for settings.",
+      "Contrast: High contrast for readability in dark environments."
+    ]
+  },
+  "visual_strategy": {
+    "theme": "dark",
+    "archetype": "ARCHETYPE 4: SWISS & HIGH-CONTRAST (Authority, Clarity, Truth)",
+    "vibe": "Control Room, Dark Mode, Data-Dense, Tactical.",
+    "colors": {
+      "background": {
+        "app": "bg-zinc-950",
+        "card": "bg-zinc-900/50",
+        "sidebar": "bg-zinc-950 border-r border-zinc-800"
+      },
+      "primary": {
+        "main": "bg-blue-600 hover:bg-blue-500",
+        "text": "text-blue-500"
+      },
+      "status": {
+        "success": "text-emerald-500 bg-emerald-500/10 border-emerald-500/20",
+        "warning": "text-amber-500 bg-amber-500/10 border-amber-500/20",
+        "danger": "text-red-500 bg-red-500/10 border-red-500/20",
+        "neutral": "text-zinc-400 bg-zinc-800/50"
+      },
+      "accents": {
+        "plate_bg": "bg-white",
+        "plate_text": "text-black",
+        "plate_strip": "bg-blue-700"
+      }
+    },
+    "typography": {
+      "headings": {
+        "family": "Chivo, sans-serif",
+        "weight": "font-bold",
+        "tracking": "tracking-tight"
+      },
+      "body": {
+        "family": "Inter, sans-serif",
+        "weight": "font-normal"
+      },
+      "data": {
+        "family": "JetBrains Mono, monospace",
+        "usage": "License plates, IP addresses, Timestamps, CPU/GPU stats"
+      }
+    },
+    "surfaces": {
+      "glass": "backdrop-blur-xl bg-zinc-900/70 border border-white/5",
+      "grid_border": "border border-zinc-800",
+      "active_item": "bg-zinc-800/50 border-l-2 border-blue-500"
+    }
+  },
+  "components": {
+    "PlateBadge": {
+      "description": "Visual representation of a Turkish license plate.",
+      "style": "flex items-center h-10 bg-white rounded-md border-2 border-black overflow-hidden shadow-sm max-w-fit",
+      "structure": [
+        "Left Strip: w-8 h-full bg-blue-700 flex flex-col justify-end items-center pb-1 text-[8px] font-bold text-white (content: 'TR')",
+        "Text Area: px-3 text-black font-mono font-bold text-lg tracking-wider"
+      ]
+    },
+    "CameraFeed": {
+      "description": "Container for RTSP/Webcam streams.",
+      "style": "relative rounded-lg overflow-hidden bg-black aspect-video border border-zinc-800 group",
+      "overlays": [
+        "Top Left: Camera Name (bg-black/50 px-2 py-1 text-xs rounded)",
+        "Top Right: REC Indicator (animate-pulse text-red-500)",
+        "Bottom: Timestamp (bg-gradient-to-t from-black/80 to-transparent p-4 w-full)"
+      ]
+    },
+    "StatCard": {
+      "description": "Minimalist metric display.",
+      "style": "p-6 bg-zinc-900/30 border border-zinc-800 rounded-xl hover:border-zinc-700 transition-colors"
+    }
+  },
+  "layout_strategy": {
+    "dashboard_grid": "grid grid-cols-1 md:grid-cols-12 gap-4 p-4 md:p-6",
+    "areas": {
+      "live_view": "col-span-12 lg:col-span-8 row-span-2 h-[500px]",
+      "recent_logs": "col-span-12 lg:col-span-4 row-span-2 overflow-hidden",
+      "stats_row": "col-span-12 grid grid-cols-2 md:grid-cols-4 gap-4"
+    },
+    "spacing": {
+      "container": "p-4 md:p-8 max-w-[1600px] mx-auto",
+      "section_gap": "gap-8"
+    }
+  },
+  "assets": {
+    "images": {
+      "cctv_feed_1": "https://images.pexels.com/photos/31001480/pexels-photo-31001480.jpeg",
+      "cctv_feed_2": "https://images.pexels.com/photos/430208/pexels-photo-430208.jpeg",
+      "car_plate_1": "https://images.pexels.com/photos/19949517/pexels-photo-19949517.jpeg",
+      "car_plate_2": "https://images.pexels.com/photos/33024899/pexels-photo-33024899.jpeg"
+    },
+    "icons": "Lucide React (default)"
+  },
+  "universal_guidelines": [
+    "Use 'sonner' for all notifications (Success/Error).",
+    "All interactive elements must have 'data-testid'.",
+    "Do not use gradients for backgrounds, use solid dark colors with subtle borders.",
+    "Ensure 100% width on mobile, strict grid on desktop.",
+    "Use 'recharts' for reporting graphs (Bar/Line).",
+    "Use 'react-player' or native 'video' tag for streams."
+  ],
+  "instructions_to_main_agent": "You are building a professional security tool. Prioritize performance and clarity. The 'PlateBadge' component is the signature UI element - make it look realistic. The Dashboard should feel like a cockpit. Use the provided image URLs for mock data in the 'CameraFeed' and 'Log' components."
+}
