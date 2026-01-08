@@ -4,106 +4,82 @@
 Ticari seviyede plaka tanima sistemi (License Plate Recognition - LPR). Turkiye plakalari icin optimize edilmis, 1-4 kamera destegi, kapi kontrolu, kota sistemi ve raporlama ozellikleri.
 
 ## Kullanici Tercihleri
-- OCR Motoru: EasyOCR (yerel Python)
+- OCR Motoru: EasyOCR (yerel Python) - GPU/CPU otomatik secim
 - Veritabani: SQLite
 - Arayuz Dili: Turkce/Ingilizce
 - Kapi Kontrolu: HTTP GET/POST
 - Raporlama: Gunluk/Saatlik istatistikler
 - Kota Sistemi: Daire basina arac limiti
 
-## Kullanici Personalari
-1. **Site Guvenlik Gorevlisi**: Canli izleme, hizli plaka kontrolu, manuel kapi acma
-2. **Otopark Yoneticisi**: Raporlama, plaka listeleri yonetimi, kota takibi
-3. **Sistem Yoneticisi**: Kamera/kapi konfigurasyonu, site/blok/daire yonetimi
+## v2.1 Tamamlanan Ozellikler (8 Ocak 2026)
 
-## v2.0 Yeni Ozellikler (8 Ocak 2026)
+### EasyOCR Entegrasyonu
+- [x] PlateOCR sinifi - Singleton pattern
+- [x] GPU/CPU otomatik algilama
+- [x] Turkiye plaka formati validasyonu (01-81 il kodu)
+- [x] Goruntu on isleme (grayscale, bilateral filter, adaptive threshold)
+- [x] Kontur tespiti ile plaka bolge bulma
+- [x] OCR hata duzeltme (O->0, I->1, S->5 vb.)
+- [x] /api/ocr/read - Goruntu yukleme ile plaka okuma
+- [x] /api/ocr/status - OCR motor durumu
 
-### Site/Blok/Daire Hiyerarsisi
-- [x] Site ekleme (hosgeldiniz/gule gule mesajlari)
-- [x] Blok ekleme (daire sayisi ile otomatik daire olusturma)
-- [x] Daire bazli kota sistemi
-
-### Kamera Yonetimi
-- [x] RTSP stream destegi (kullanici adi/sifre)
+### Stream Manager
+- [x] CameraStream sinifi - Thread-safe frame capture
+- [x] RTSP stream destegi (kullanici adi/sifre ile)
 - [x] Webcam destegi (kamera ID)
-- [x] Giris/Cikis kamerasi tipi
-- [x] Kapi baglama (tetikleme icin)
+- [x] Otomatik yeniden baglanti
+- [x] Frame callback sistemi
+- [x] /api/stream/start/{camera_id} - Stream baslatma
+- [x] /api/stream/stop/{camera_id} - Stream durdurma
+- [x] /api/stream/frame/{camera_id} - JPEG frame alma
+- [x] /api/stream/frame64/{camera_id} - Base64 frame alma
+- [x] /api/stream/status - Tum stream durumlari
 
-### Kapi Yonetimi
-- [x] Acma komutu (zorunlu)
-- [x] Kapatma komutu (switch ile aktif/pasif)
-- [x] HTTP GET/POST secimi
-- [x] Test butonu
+### Windows BAT Kurulum Dosyalari
+- [x] install.bat - Tam kurulum (Python, Node.js, bagimliliklar)
+  - Yuzdelik ilerleme gosterimi
+  - Python 3.11 otomatik kurulum
+  - Virtual environment olusturma
+  - EasyOCR ve OpenCV kurulumu
+  - Node.js otomatik kurulum
+  - Frontend bagimliliklari
+  - EasyOCR model indirme
+- [x] start.bat - Servisleri baslatma
+- [x] stop.bat - Servisleri durdurma
+- [x] uninstall.bat - Kaldirim
 
-### Plaka Yonetimi
-- [x] Coklu plaka destegi (+ butonu ile)
-- [x] Site > Blok > Daire hiyerarsisi secimi
-- [x] Izinli/Yasakli/Misafir durumu
-- [x] Yesil/Kirmizi/Sari renk kodlari
+### Teknik Detaylar
+- ocr_worker.py: PlateOCR, StreamProcessor siniflari
+- stream_manager.py: CameraStream, StreamManager siniflari
+- Turkce karakter kullanilmadi (Windows uyumluluk)
+- Thread-safe singleton pattern
 
-### Kota Sistemi
-- [x] Ayarlardan aktif/pasif
-- [x] Daire basina varsayilan kota
-- [x] Giris/cikis kamera destegi
-- [x] Otomatik sayac
+## API Endpoints (v2.1)
+Mevcut endpointlere ek:
+- /api/ocr/read - POST, goruntu yukle, plaka oku
+- /api/ocr/status - GET, OCR motor durumu
+- /api/stream/start/{camera_id} - POST, stream baslat
+- /api/stream/stop/{camera_id} - POST, stream durdur
+- /api/stream/frame/{camera_id} - GET, JPEG frame
+- /api/stream/frame64/{camera_id} - GET, Base64 frame
+- /api/stream/status - GET, tum stream durumlari
 
-### LCD Display Sayfasi (/lcd)
-- [x] Tam ekran gorunum
-- [x] Site adi ve hosgeldiniz mesaji
-- [x] Plaka animasyonu
-- [x] Izinli/Yasakli/Misafir gosterimi
-- [x] Sahip bilgisi ve daire numarasi
+## Dosya Yapisi
+```
+/app/backend/
+  server.py        - Ana API
+  ocr_worker.py    - EasyOCR entegrasyonu
+  stream_manager.py - Video stream yonetimi
+  install.bat      - Windows kurulum
+  start.bat        - Servisleri baslat
+  stop.bat         - Servisleri durdur
+  uninstall.bat    - Kaldir
+  plategate.db     - SQLite veritabani
+```
 
-### Dashboard Guncellemeleri
-- [x] Manuel kapi acma butonu (acil durum)
-- [x] Test plaka butonu
-- [x] Okunan plaka animasyonu
-- [x] Giris/cikis yonu gosterimi
-
-### Veri Yonetimi
-- [x] Tum verileri CSV export
-- [x] Plaka CSV import
-- [x] Toplu veri girisi
-
-## Teknik Stack
-- Backend: FastAPI, SQLite, Python 3.x
-- Frontend: React 19, Tailwind CSS, shadcn/ui
-- Grafikler: Recharts
-- Font: Chivo (basliklar), Inter (govde), JetBrains Mono (plakalar)
-
-## Veritabani Semasi (v2.0)
-- sites: id, name, address, description, welcome_message, goodbye_message
-- blocks: id, site_id, name, apartment_count
-- apartments: id, block_id, number, quota, current_inside
-- cameras: id, name, gate_id, stream_type, stream_url, webcam_id, rtsp_username, rtsp_password, camera_type
-- plates: id, plate_numbers (JSON array), owner_name, owner_surname, apartment_id, status
-- gates: id, name, ip_address, open_command, close_command, close_enabled, http_method
-- logs: id, plate_number, owner_name, owner_surname, apartment_number, block_name, site_name, direction, status
-- settings: key, value
-
-## API Endpoints (v2.0)
-- /api/sites - Site CRUD
-- /api/blocks - Blok CRUD
-- /api/apartments - Daire CRUD
-- /api/cameras - Kamera CRUD (v2 alanlari)
-- /api/plates - Plaka CRUD (coklu plaka)
-- /api/gates - Kapi CRUD + /trigger
-- /api/logs - Log CRUD + /latest
-- /api/system/status - Sistem durumu
-- /api/reports/* - Raporlar
-- /api/settings - Ayarlar
-- /api/check-plate - Plaka kontrol
-- /api/export/all - CSV export
-- /api/import/plates - CSV import
-
-## Sonraki Adimlar (P1)
-1. EasyOCR gercek entegrasyonu
-2. RTSP stream player (gercel canli goruntu)
-3. Webcam capture
-4. Otomatik kapi tetikleme
-5. Windows BAT kurulum dosyalari
-
-## BAT Dosyalari Notlari
-- Turkce karakter KULLANILMAYACAK
-- Kurulum ilerlemesi gosterilecek
-- EasyOCR, stream, kapi acma aktif olacak
+## Sonraki Adimlar (P2)
+1. Canli stream goruntusu frontend'e entegrasyonu
+2. WebSocket ile gercek zamanli plaka bildirimi
+3. Plaka okuma istatistikleri dashboard'a ekleme
+4. Otomatik kapi tetikleme akisi
+5. Birden fazla dil destegi (OCR)
