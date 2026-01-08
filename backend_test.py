@@ -152,58 +152,79 @@ class PlateGateAPITester:
             self.log_test("Create Site for Hierarchy", False, error or "Create failed")
 
     def test_cameras_crud(self):
-        """Test Cameras CRUD operations"""
-        # Create camera
+        """Test Cameras CRUD operations with v2.0 features"""
+        # Create RTSP entry camera
         camera_data = {
-            "name": "Test Camera 1",
-            "stream_url": "rtsp://192.168.1.100:554/stream",
+            "name": "Test Entry Camera",
             "stream_type": "rtsp",
+            "stream_url": "rtsp://192.168.1.100:554/stream",
+            "rtsp_username": "admin",
+            "rtsp_password": "password",
+            "camera_type": "entry",
             "position": 0
         }
         success, response, error = self.make_request('POST', '/cameras', camera_data)
         if success and response:
             camera = response.json()
             self.created_resources['cameras'].append(camera['id'])
-            self.log_test("Create Camera", True, f"Created camera: {camera['name']}", camera)
+            self.log_test("Create RTSP Entry Camera", True, f"Created: {camera['name']} ({camera['camera_type']})")
             
-            # Test camera limit (try to create 4 more cameras)
-            for i in range(2, 6):  # This should fail on the 5th camera
-                cam_data = {
-                    "name": f"Test Camera {i}",
-                    "stream_url": f"rtsp://192.168.1.{100+i}:554/stream",
-                    "stream_type": "rtsp",
-                    "position": i-1
-                }
-                success, response, error = self.make_request('POST', '/cameras', cam_data)
-                if success and response:
-                    cam = response.json()
-                    self.created_resources['cameras'].append(cam['id'])
-                    self.log_test(f"Create Camera {i}", True, f"Created: {cam['name']}")
-                else:
-                    if i == 5:  # Expected to fail on 5th camera
-                        self.log_test("Camera Limit Test", True, "Correctly rejected 5th camera")
-                    else:
-                        self.log_test(f"Create Camera {i}", False, error or "Create failed")
-            
-            # Get all cameras
-            success, response, error = self.make_request('GET', '/cameras')
+            # Create Webcam exit camera
+            webcam_data = {
+                "name": "Test Exit Webcam",
+                "stream_type": "webcam",
+                "webcam_id": "0",
+                "camera_type": "exit",
+                "position": 1
+            }
+            success, response, error = self.make_request('POST', '/cameras', webcam_data)
             if success and response:
-                cameras = response.json()
-                self.log_test("Get All Cameras", True, f"Found {len(cameras)} cameras", cameras)
+                webcam = response.json()
+                self.created_resources['cameras'].append(webcam['id'])
+                self.log_test("Create Webcam Exit Camera", True, f"Created: {webcam['name']} ({webcam['camera_type']})")
                 
-                # Get single camera
-                if cameras:
-                    cam_id = cameras[0]['id']
-                    success, response, error = self.make_request('GET', f'/cameras/{cam_id}')
+                # Test camera limit (try to create 3 more cameras to reach limit)
+                for i in range(3, 6):  # This should fail on the 5th camera
+                    cam_data = {
+                        "name": f"Test Camera {i}",
+                        "stream_type": "rtsp",
+                        "stream_url": f"rtsp://192.168.1.{100+i}:554/stream",
+                        "camera_type": "entry",
+                        "position": i-1
+                    }
+                    success, response, error = self.make_request('POST', '/cameras', cam_data)
                     if success and response:
-                        single_camera = response.json()
-                        self.log_test("Get Single Camera", True, f"Retrieved: {single_camera['name']}")
+                        cam = response.json()
+                        self.created_resources['cameras'].append(cam['id'])
+                        self.log_test(f"Create Camera {i}", True, f"Created: {cam['name']}")
                     else:
-                        self.log_test("Get Single Camera", False, error or "Get failed")
+                        if i == 5:  # Expected to fail on 5th camera
+                            self.log_test("Camera Limit Test", True, "Correctly rejected 5th camera")
+                        else:
+                            self.log_test(f"Create Camera {i}", False, error or "Create failed")
+                
+                # Get all cameras
+                success, response, error = self.make_request('GET', '/cameras')
+                if success and response:
+                    cameras = response.json()
+                    self.log_test("Get All Cameras", True, f"Found {len(cameras)} cameras")
+                    
+                    # Test camera update (toggle active status)
+                    if cameras:
+                        cam_id = cameras[0]['id']
+                        update_data = {"is_active": False}
+                        success, response, error = self.make_request('PUT', f'/cameras/{cam_id}', update_data)
+                        if success and response:
+                            updated_cam = response.json()
+                            self.log_test("Update Camera Status", True, f"Set active to: {updated_cam['is_active']}")
+                        else:
+                            self.log_test("Update Camera Status", False, error or "Update failed")
+                else:
+                    self.log_test("Get All Cameras", False, error or "Get failed")
             else:
-                self.log_test("Get All Cameras", False, error or "Get failed")
+                self.log_test("Create Webcam Exit Camera", False, error or "Create failed")
         else:
-            self.log_test("Create Camera", False, error or "Create failed")
+            self.log_test("Create RTSP Entry Camera", False, error or "Create failed")
 
     def test_plates_crud(self):
         """Test Plates CRUD operations"""
