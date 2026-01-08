@@ -174,33 +174,43 @@ class PlateGateAPITester:
 
     def test_plates_crud(self):
         """Test Plates CRUD operations"""
-        # Create whitelist plate
+        # Create allowed plate with multiple plate numbers (v2.0 format)
         plate_data = {
-            "plate_number": "34TEST123",
+            "plate_numbers": ["34TEST123", "34TST456"],
             "owner_name": "Test Owner",
-            "vehicle_type": "car",
-            "list_type": "whitelist",
-            "notes": "Test plate for API testing"
+            "owner_surname": "Test Surname", 
+            "status": "allowed"
         }
         success, response, error = self.make_request('POST', '/plates', plate_data)
         if success and response:
             plate = response.json()
             self.created_resources['plates'].append(plate['id'])
-            self.log_test("Create Whitelist Plate", True, f"Created: {plate['plate_number']}", plate)
+            self.log_test("Create Allowed Plate", True, f"Created: {plate['plate_numbers']}", plate)
             
-            # Create blacklist plate
-            blacklist_data = {
-                "plate_number": "34BLOCK456",
+            # Create denied plate
+            denied_data = {
+                "plate_numbers": ["34BLOCK456"],
                 "owner_name": "Blocked User",
-                "vehicle_type": "truck",
-                "list_type": "blacklist",
-                "notes": "Blocked for testing"
+                "owner_surname": "Blocked Surname",
+                "status": "denied"
             }
-            success, response, error = self.make_request('POST', '/plates', blacklist_data)
+            success, response, error = self.make_request('POST', '/plates', denied_data)
             if success and response:
-                black_plate = response.json()
-                self.created_resources['plates'].append(black_plate['id'])
-                self.log_test("Create Blacklist Plate", True, f"Created: {black_plate['plate_number']}")
+                denied_plate = response.json()
+                self.created_resources['plates'].append(denied_plate['id'])
+                self.log_test("Create Denied Plate", True, f"Created: {denied_plate['plate_numbers']}")
+                
+                # Create guest plate
+                guest_data = {
+                    "plate_numbers": ["34GUEST789"],
+                    "owner_name": "Guest User",
+                    "status": "guest"
+                }
+                success, response, error = self.make_request('POST', '/plates', guest_data)
+                if success and response:
+                    guest_plate = response.json()
+                    self.created_resources['plates'].append(guest_plate['id'])
+                    self.log_test("Create Guest Plate", True, f"Created: {guest_plate['plate_numbers']}")
                 
                 # Get all plates
                 success, response, error = self.make_request('GET', '/plates')
@@ -208,19 +218,19 @@ class PlateGateAPITester:
                     plates = response.json()
                     self.log_test("Get All Plates", True, f"Found {len(plates)} plates")
                     
-                    # Filter by list type
-                    success, response, error = self.make_request('GET', '/plates', params={'list_type': 'whitelist'})
+                    # Filter by status
+                    success, response, error = self.make_request('GET', '/plates', params={'status': 'allowed'})
                     if success and response:
-                        white_plates = response.json()
-                        self.log_test("Filter Whitelist Plates", True, f"Found {len(white_plates)} whitelist plates")
+                        allowed_plates = response.json()
+                        self.log_test("Filter Allowed Plates", True, f"Found {len(allowed_plates)} allowed plates")
                     else:
-                        self.log_test("Filter Whitelist Plates", False, error or "Filter failed")
+                        self.log_test("Filter Allowed Plates", False, error or "Filter failed")
                 else:
                     self.log_test("Get All Plates", False, error or "Get failed")
             else:
-                self.log_test("Create Blacklist Plate", False, error or "Create failed")
+                self.log_test("Create Denied Plate", False, error or "Create failed")
         else:
-            self.log_test("Create Whitelist Plate", False, error or "Create failed")
+            self.log_test("Create Allowed Plate", False, error or "Create failed")
 
     def test_gates_crud(self):
         """Test Gates CRUD operations"""
