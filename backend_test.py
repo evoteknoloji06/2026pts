@@ -287,38 +287,56 @@ class PlateGateAPITester:
             self.log_test("Create Allowed Plate", False, error or "Create failed")
 
     def test_gates_crud(self):
-        """Test Gates CRUD operations"""
-        # Create gate
+        """Test Gates CRUD operations with v2.0 features"""
+        # Create gate with close command enabled
         gate_data = {
             "name": "Test Gate",
             "ip_address": "192.168.1.200",
             "open_command": "relay/on",
             "close_command": "relay/off",
+            "close_enabled": True,
             "http_method": "GET"
         }
         success, response, error = self.make_request('POST', '/gates', gate_data)
         if success and response:
             gate = response.json()
             self.created_resources['gates'].append(gate['id'])
-            self.log_test("Create Gate", True, f"Created: {gate['name']}", gate)
+            self.log_test("Create Gate with Close", True, f"Created: {gate['name']} (close_enabled: {gate['close_enabled']})")
             
-            # Test gate trigger (this will likely fail due to invalid IP, but should return proper response)
+            # Test gate trigger open (this will likely fail due to invalid IP, but should return proper response)
             success, response, error = self.make_request('POST', f'/gates/{gate["id"]}/trigger', params={'action': 'open'})
             if response:  # Accept both success and failure as valid responses
                 test_result = response.json()
-                self.log_test("Test Gate Trigger", True, f"Trigger response received: {test_result.get('success', False)}")
+                self.log_test("Test Gate Open Trigger", True, f"Open trigger response: {test_result.get('success', False)}")
             else:
-                self.log_test("Test Gate Trigger", False, error or "Trigger failed")
+                self.log_test("Test Gate Open Trigger", False, error or "Open trigger failed")
+            
+            # Test gate trigger close
+            success, response, error = self.make_request('POST', f'/gates/{gate["id"]}/trigger', params={'action': 'close'})
+            if response:  # Accept both success and failure as valid responses
+                test_result = response.json()
+                self.log_test("Test Gate Close Trigger", True, f"Close trigger response: {test_result.get('success', False)}")
+            else:
+                self.log_test("Test Gate Close Trigger", False, error or "Close trigger failed")
             
             # Get all gates
             success, response, error = self.make_request('GET', '/gates')
             if success and response:
                 gates = response.json()
                 self.log_test("Get All Gates", True, f"Found {len(gates)} gates")
+                
+                # Test gate update (toggle active status)
+                update_data = {"is_active": False}
+                success, response, error = self.make_request('PUT', f'/gates/{gate["id"]}', update_data)
+                if success and response:
+                    updated_gate = response.json()
+                    self.log_test("Update Gate Status", True, f"Set active to: {updated_gate['is_active']}")
+                else:
+                    self.log_test("Update Gate Status", False, error or "Update failed")
             else:
                 self.log_test("Get All Gates", False, error or "Get failed")
         else:
-            self.log_test("Create Gate", False, error or "Create failed")
+            self.log_test("Create Gate with Close", False, error or "Create failed")
 
     def test_logs_functionality(self):
         """Test Logs functionality"""
