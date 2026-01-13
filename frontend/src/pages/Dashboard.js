@@ -319,7 +319,7 @@ export default function Dashboard() {
                 <div className="bg-zinc-800/50 p-3 rounded-lg">
                   <p className="text-zinc-500 text-xs mb-1">Tarih/Saat</p>
                   <p className="text-white font-medium">
-                    {new Date(selectedLog.timestamp).toLocaleString('tr-TR')}
+                    {selectedLog.created_at ? new Date(selectedLog.created_at).toLocaleString('tr-TR') : '-'}
                   </p>
                 </div>
                 <div className="bg-zinc-800/50 p-3 rounded-lg">
