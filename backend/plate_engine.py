@@ -1,69 +1,82 @@
 """
-PlateGate Detection Engine
-OpenVINO based license plate detection + PaddleOCR for text recognition
-Optimized for Turkish plates
+PlateGate Professional LPR Engine
+OpenVINO Detection + EasyOCR Recognition (ROI only)
+
+Architecture:
+- OpenVINO: Plate bounding box detection only
+- EasyOCR: Character recognition on cropped plate region only
+- No full-frame OCR
+- Multi-frame stability check before OCR
+- Majority voting for final result
 """
 
 import cv2
 import numpy as np
-import logging
 import threading
+import logging
 import time
 import re
+from typing import List, Dict, Tuple, Optional
+from collections import Counter
 from pathlib import Path
-from typing import Optional, Tuple, List, Dict, Any
 
 logger = logging.getLogger(__name__)
 
-# Turkish plate regex patterns
-TURKISH_PLATE_PATTERNS = [
-    re.compile(r'^([0-8][0-9]|0[1-9]|[1-7][0-9]|8[01])\s*([A-Z]{1,3})\s*(\d{2,4})$'),
-    re.compile(r'^([0-8][0-9])\s*([A-Z]{1,3})\s*(\d{2,4})\s*([A-Z]{0,2})$'),
-]
+# Constants
+PLATE_CHARS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+TURKISH_CITY_CODES = [str(i).zfill(2) for i in range(1, 82)]
 
 
 class OpenVINODetector:
-    """OpenVINO based plate detector"""
+    """OpenVINO-based plate detection using YOLOv8 model"""
     
-    def __init__(self, model_path: str = None):
-        self.model_path = model_path or str(Path(__file__).parent / "models")
+    _instance = None
+    _lock = threading.Lock()
+    
+    def __new__(cls):
+        if cls._instance is None:
+            with cls._lock:
+                if cls._instance is None:
+                    cls._instance = super().__new__(cls)
+                    cls._instance._initialized = False
+        return cls._instance
+    
+    def __init__(self):
+        if self._initialized:
+            return
+        
+        self._initialized = True
         self.net = None
         self.input_layer = None
         self.output_layer = None
         self.loaded = False
-        self._lock = threading.Lock()
         
-    def load_model(self) -> bool:
+    def load_model(self, model_path: str = None) -> bool:
         """Load OpenVINO model"""
-        with self._lock:
-            if self.loaded:
-                return True
+        try:
+            from openvino.runtime import Core
             
-            try:
-                from openvino.runtime import Core
-                
-                xml_path = Path(self.model_path) / "license_plate_detector.xml"
-                bin_path = Path(self.model_path) / "license_plate_detector.bin"
-                
-                if not xml_path.exists() or not bin_path.exists():
-                    logger.warning(f"OpenVINO model files not found at {self.model_path}")
-                    return False
-                
-                # Initialize OpenVINO
-                ie = Core()
-                model = ie.read_model(str(xml_path), str(bin_path))
-                self.net = ie.compile_model(model, "CPU")
-                
-                self.input_layer = self.net.input(0)
-                self.output_layer = self.net.output(0)
-                
-                self.loaded = True
-                logger.info("OpenVINO plate detector loaded successfully")
-                return True
-                
-            except Exception as e:
-                logger.error(f"Failed to load OpenVINO model: {e}")
+            if model_path is None:
+                model_path = Path(__file__).parent / "models" / "license_plate_detector.xml"
+            
+            if not Path(model_path).exists():
+                logger.error(f"Model not found: {model_path}")
                 return False
+            
+            core = Core()
+            model = core.read_model(str(model_path))
+            self.net = core.compile_model(model, "CPU")
+            
+            self.input_layer = self.net.input(0)
+            self.output_layer = self.net.output(0)
+            
+            self.loaded = True
+            logger.info("OpenVINO model loaded successfully")
+            return True
+            
+        except Exception as e:
+            logger.error(f"Failed to load OpenVINO model: {e}")
+            return False
     
     def detect(self, image: np.ndarray, conf_threshold: float = 0.5) -> List[Dict]:
         """
@@ -102,8 +115,7 @@ class OpenVINODetector:
             result = self.net([input_image])[self.output_layer]
             
             # YOLOv8 output format: [1, 5, 8400] -> transpose to [8400, 5]
-            # Format: [x_center, y_center, width, height, conf]
-            output = result[0].T  # Shape: [8400, 5]
+            output = result[0].T
             
             # Parse detections
             detections = []
@@ -130,13 +142,13 @@ class OpenVINODetector:
                     x2 = max(0, min(x2, original_w))
                     y2 = max(0, min(y2, original_h))
                     
-                    if x2 > x1 and y2 > y1:
+                    if x2 > x1 + 20 and y2 > y1 + 10:  # Minimum plate size
                         detections.append({
                             'bbox': [x1, y1, x2, y2],
                             'confidence': confidence
                         })
             
-            # Sort by confidence and apply NMS manually
+            # NMS
             detections.sort(key=lambda x: x['confidence'], reverse=True)
             final_detections = []
             for det in detections:
@@ -152,8 +164,6 @@ class OpenVINODetector:
             
         except Exception as e:
             logger.error(f"Detection error: {e}")
-            import traceback
-            logger.error(traceback.format_exc())
             return []
     
     def _iou(self, box1: List[int], box2: List[int]) -> float:
@@ -169,23 +179,10 @@ class OpenVINODetector:
         
         union_area = box1_area + box2_area - inter_area
         return inter_area / union_area if union_area > 0 else 0
-    
-    def crop_plate(self, image: np.ndarray, bbox: List[int], padding: int = 5) -> np.ndarray:
-        """Crop plate region from image with padding"""
-        x1, y1, x2, y2 = bbox
-        h, w = image.shape[:2]
-        
-        # Add padding
-        x1 = max(0, x1 - padding)
-        y1 = max(0, y1 - padding)
-        x2 = min(w, x2 + padding)
-        y2 = min(h, y2 + padding)
-        
-        return image[y1:y2, x1:x2].copy()
 
 
-class EasyOCREngine:
-    """EasyOCR based text recognition"""
+class PlateOCR:
+    """EasyOCR-based character recognition - ROI only, no full frame"""
     
     _instance = None
     _lock = threading.Lock()
@@ -208,173 +205,314 @@ class EasyOCREngine:
         self._init_ocr()
     
     def _init_ocr(self):
-        """Initialize EasyOCR"""
+        """Initialize EasyOCR with allowlist"""
         try:
             import easyocr
             
-            # Initialize with English (works well for plates)
-            self.reader = easyocr.Reader(['en'], gpu=False, verbose=False)
+            # Only allow plate characters
+            self.reader = easyocr.Reader(
+                ['en'], 
+                gpu=False, 
+                verbose=False
+            )
             self.ready = True
-            logger.info("EasyOCR initialized successfully")
+            logger.info("EasyOCR initialized with plate character allowlist")
             
         except Exception as e:
             logger.error(f"Failed to initialize EasyOCR: {e}")
-            import traceback
-            logger.error(traceback.format_exc())
             self.ready = False
     
-    def read_text(self, image: np.ndarray) -> Tuple[str, float]:
+    def read_plate_crop(self, plate_crop: np.ndarray) -> Tuple[str, float]:
         """
-        Read text from plate image
-        Returns (text, confidence)
+        Read text from cropped plate image ONLY
+        Never call this with full frame!
+        
+        Args:
+            plate_crop: Cropped plate region from OpenVINO bbox
+            
+        Returns:
+            (plate_text, confidence)
         """
         if not self.ready or self.reader is None:
             return "", 0.0
         
+        if plate_crop is None or plate_crop.size == 0:
+            return "", 0.0
+        
         try:
-            # Run OCR
-            results = self.reader.readtext(image, detail=1)
+            # Preprocess crop for better OCR
+            processed = self._preprocess_crop(plate_crop)
+            
+            # OCR with allowlist - only plate characters
+            results = self.reader.readtext(
+                processed,
+                detail=1,
+                allowlist=PLATE_CHARS,
+                paragraph=False,
+                min_size=10,
+                text_threshold=0.5,
+                low_text=0.3
+            )
             
             if not results:
                 return "", 0.0
             
-            # Combine all text lines
+            # Combine all detected text
             texts = []
             confidences = []
             
             for (bbox, text, confidence) in results:
                 if text and confidence > 0.3:
-                    texts.append(text)
-                    confidences.append(confidence)
+                    # Clean text
+                    clean_text = self._clean_plate_text(text)
+                    if clean_text:
+                        texts.append(clean_text)
+                        confidences.append(confidence)
             
             if not texts:
                 return "", 0.0
             
-            combined_text = " ".join(texts)
+            combined_text = ''.join(texts)
             avg_confidence = sum(confidences) / len(confidences)
             
-            return combined_text, avg_confidence
+            # Format as Turkish plate
+            formatted = self._format_turkish_plate(combined_text)
+            
+            return formatted, avg_confidence
             
         except Exception as e:
             logger.error(f"OCR error: {e}")
-            import traceback
-            logger.error(traceback.format_exc())
             return "", 0.0
-
-
-class PlateProcessor:
-    """Plate text processing and validation"""
     
-    # Common OCR mistakes for plate characters
-    CHAR_CORRECTIONS = {
-        'O': '0', 'Q': '0', 'D': '0',
-        'I': '1', 'L': '1', '|': '1',
-        'Z': '2',
-        'S': '5',
-        'G': '6',
-        'T': '7',
-        'B': '8',
-    }
-    
-    # Turkish city codes (01-81)
-    VALID_CITY_CODES = set(str(i).zfill(2) for i in range(1, 82))
-    
-    @staticmethod
-    def normalize(text: str) -> str:
-        """Normalize plate text"""
-        # Remove all non-alphanumeric
-        text = re.sub(r'[^A-Z0-9]', '', text.upper())
-        return text
-    
-    @staticmethod
-    def correct_ocr_errors(text: str) -> str:
-        """Fix common OCR errors in plate text"""
-        if len(text) < 2:
-            return text
+    def _preprocess_crop(self, crop: np.ndarray) -> np.ndarray:
+        """Preprocess plate crop for better OCR"""
+        # Resize if too small
+        h, w = crop.shape[:2]
+        if w < 100:
+            scale = 100 / w
+            crop = cv2.resize(crop, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
         
-        result = list(text)
+        # Convert to grayscale
+        if len(crop.shape) == 3:
+            gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+        else:
+            gray = crop
         
-        # First 2 chars should be digits (city code)
-        for i in range(min(2, len(result))):
-            if result[i] in PlateProcessor.CHAR_CORRECTIONS:
-                result[i] = PlateProcessor.CHAR_CORRECTIONS[result[i]]
+        # Enhance contrast
+        clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+        enhanced = clahe.apply(gray)
         
-        # Last chars should be digits
-        for i in range(len(result) - 1, max(len(result) - 5, 1), -1):
-            if result[i] in PlateProcessor.CHAR_CORRECTIONS:
-                result[i] = PlateProcessor.CHAR_CORRECTIONS[result[i]]
+        # Denoise
+        denoised = cv2.fastNlMeansDenoising(enhanced, h=10)
+        
+        # Sharpen
+        kernel = np.array([[-1, -1, -1], [-1, 9, -1], [-1, -1, -1]])
+        sharpened = cv2.filter2D(denoised, -1, kernel)
+        
+        return sharpened
+    
+    def _clean_plate_text(self, text: str) -> str:
+        """Clean OCR output"""
+        text = text.upper().strip()
+        text = text.replace(' ', '').replace('-', '')
+        
+        # Common OCR corrections
+        corrections = {
+            'O': '0', 'I': '1', 'L': '1', 'S': '5', 'B': '8',
+            'G': '6', 'Z': '2', 'Q': '0', 'D': '0'
+        }
+        
+        result = []
+        for i, char in enumerate(text):
+            if char in PLATE_CHARS:
+                result.append(char)
+            elif char in corrections:
+                # Smart correction based on position
+                if i < 2:  # First 2 chars are city code (numbers)
+                    result.append(corrections.get(char, char))
+                elif i >= len(text) - 4:  # Last chars are numbers
+                    result.append(corrections.get(char, char))
+                else:
+                    result.append(char)
         
         return ''.join(result)
     
-    @staticmethod
-    def format_plate(text: str) -> str:
-        """Format plate to standard Turkish format"""
-        text = PlateProcessor.normalize(text)
-        text = PlateProcessor.correct_ocr_errors(text)
+    def _format_turkish_plate(self, text: str) -> str:
+        """Format as Turkish plate: XX YYY ZZZZ or XX YY ZZZZ"""
+        if len(text) < 7:
+            return text
         
-        # Try to extract components
-        if len(text) >= 6:
-            city_code = text[:2]
-            
-            # Find where letters end and numbers begin
-            rest = text[2:]
-            letters = ""
-            numbers = ""
-            suffix = ""
-            
-            in_letters = True
-            for char in rest:
-                if in_letters:
-                    if char.isalpha():
-                        letters += char
-                    else:
-                        in_letters = False
-                        numbers += char
-                else:
-                    if char.isdigit():
-                        numbers += char
-                    else:
-                        suffix += char
-            
-            # Format with spaces
-            if letters and numbers:
-                formatted = f"{city_code} {letters} {numbers}"
-                if suffix:
-                    formatted += f" {suffix}"
-                return formatted.strip()
+        # Check if starts with valid city code
+        if text[:2] in TURKISH_CITY_CODES:
+            return text
         
         return text
+
+
+class PlateTracker:
+    """Track plate detections for stability check"""
     
-    @staticmethod
-    def validate(text: str) -> Tuple[bool, float]:
+    def __init__(self, stability_frames: int = 3, iou_threshold: float = 0.6):
+        self.stability_frames = stability_frames
+        self.iou_threshold = iou_threshold
+        self.tracked_plates = {}  # bbox -> {count, last_seen, bbox_history}
+        self.max_age = 1.0  # seconds
+    
+    def update(self, detections: List[Dict], current_time: float) -> List[Dict]:
         """
-        Validate Turkish plate format
-        Returns (is_valid, confidence)
+        Update tracker and return stable detections
+        
+        Returns detections that have been stable for required frames
         """
-        normalized = PlateProcessor.normalize(text)
+        # Clean old tracks
+        self._cleanup(current_time)
         
-        if len(normalized) < 6:
-            return False, 0.0
+        stable_detections = []
         
-        # Check city code
-        city_code = normalized[:2]
-        if city_code not in PlateProcessor.VALID_CITY_CODES:
-            return False, 0.0
+        for det in detections:
+            bbox = tuple(det['bbox'])
+            matched = False
+            
+            # Find matching existing track
+            for tracked_bbox, track_info in list(self.tracked_plates.items()):
+                iou = self._iou(list(bbox), list(tracked_bbox))
+                if iou >= self.iou_threshold:
+                    # Update existing track
+                    track_info['count'] += 1
+                    track_info['last_seen'] = current_time
+                    track_info['confidence'] = det['confidence']
+                    track_info['bbox_history'].append(bbox)
+                    
+                    # Check if stable
+                    if track_info['count'] >= self.stability_frames:
+                        # Average bbox from history
+                        avg_bbox = self._average_bbox(track_info['bbox_history'][-self.stability_frames:])
+                        stable_detections.append({
+                            'bbox': avg_bbox,
+                            'confidence': det['confidence'],
+                            'stable': True,
+                            'track_id': id(track_info)
+                        })
+                    
+                    matched = True
+                    break
+            
+            if not matched:
+                # New track
+                self.tracked_plates[bbox] = {
+                    'count': 1,
+                    'last_seen': current_time,
+                    'confidence': det['confidence'],
+                    'bbox_history': [bbox]
+                }
         
-        # Check pattern
-        for pattern in TURKISH_PLATE_PATTERNS:
-            if pattern.match(normalized):
-                return True, 0.95
+        return stable_detections
+    
+    def _cleanup(self, current_time: float):
+        """Remove old tracks"""
+        to_remove = []
+        for bbox, info in self.tracked_plates.items():
+            if current_time - info['last_seen'] > self.max_age:
+                to_remove.append(bbox)
+        for bbox in to_remove:
+            del self.tracked_plates[bbox]
+    
+    def _iou(self, box1: List[int], box2: List[int]) -> float:
+        """Calculate IoU"""
+        x1 = max(box1[0], box2[0])
+        y1 = max(box1[1], box2[1])
+        x2 = min(box1[2], box2[2])
+        y2 = min(box1[3], box2[3])
         
-        # Partial validation
-        if normalized[:2].isdigit() and len(normalized) >= 7:
-            return True, 0.7
+        inter_area = max(0, x2 - x1) * max(0, y2 - y1)
+        box1_area = (box1[2] - box1[0]) * (box1[3] - box1[1])
+        box2_area = (box2[2] - box2[0]) * (box2[3] - box2[1])
         
-        return False, 0.3
+        union_area = box1_area + box2_area - inter_area
+        return inter_area / union_area if union_area > 0 else 0
+    
+    def _average_bbox(self, bboxes: List[tuple]) -> List[int]:
+        """Calculate average bbox"""
+        if not bboxes:
+            return [0, 0, 0, 0]
+        
+        x1 = int(sum(b[0] for b in bboxes) / len(bboxes))
+        y1 = int(sum(b[1] for b in bboxes) / len(bboxes))
+        x2 = int(sum(b[2] for b in bboxes) / len(bboxes))
+        y2 = int(sum(b[3] for b in bboxes) / len(bboxes))
+        
+        return [x1, y1, x2, y2]
 
 
-class PlateRecognitionEngine:
-    """Main plate recognition engine combining detection and OCR"""
+class OCRBuffer:
+    """Multi-frame OCR buffer for majority voting"""
+    
+    def __init__(self, min_readings: int = 3, max_readings: int = 5):
+        self.min_readings = min_readings
+        self.max_readings = max_readings
+        self.buffers = {}  # track_id -> [(text, confidence), ...]
+    
+    def add_reading(self, track_id: int, text: str, confidence: float) -> Optional[str]:
+        """
+        Add OCR reading and return confirmed plate if majority reached
+        
+        Returns confirmed plate text or None
+        """
+        if not text:
+            return None
+        
+        if track_id not in self.buffers:
+            self.buffers[track_id] = []
+        
+        buffer = self.buffers[track_id]
+        buffer.append((text, confidence))
+        
+        # Keep only recent readings
+        if len(buffer) > self.max_readings:
+            buffer.pop(0)
+        
+        # Check for majority
+        if len(buffer) >= self.min_readings:
+            return self._get_majority(buffer)
+        
+        return None
+    
+    def _get_majority(self, buffer: List[Tuple[str, float]]) -> Optional[str]:
+        """Get majority vote from buffer"""
+        texts = [t for t, c in buffer if c > 0.4]
+        
+        if not texts:
+            return None
+        
+        # Count occurrences
+        counter = Counter(texts)
+        most_common = counter.most_common(1)
+        
+        if most_common:
+            text, count = most_common[0]
+            # Require majority (more than half)
+            if count >= len(buffer) / 2:
+                return text
+        
+        return None
+    
+    def clear_track(self, track_id: int):
+        """Clear buffer for track"""
+        if track_id in self.buffers:
+            del self.buffers[track_id]
+
+
+class ProfessionalLPREngine:
+    """
+    Professional License Plate Recognition Engine
+    
+    Architecture:
+    1. OpenVINO detects plate bounding boxes
+    2. Tracker checks stability (IoU >= 60% for 2-3 frames)
+    3. OCR runs ONLY on stable plate crops (min 400ms interval)
+    4. Multi-frame voting confirms final result
+    5. Cooldown prevents duplicate events
+    """
     
     _instance = None
     _lock = threading.Lock()
@@ -393,137 +531,152 @@ class PlateRecognitionEngine:
         
         self._initialized = True
         self.detector = OpenVINODetector()
-        self.ocr = EasyOCREngine()
-        self.processor = PlateProcessor()
-        self.use_openvino = False
+        self.ocr = PlateOCR()
+        self.tracker = PlateTracker(stability_frames=3, iou_threshold=0.6)
+        self.ocr_buffer = OCRBuffer(min_readings=3, max_readings=5)
         
-        # Try to load OpenVINO model
-        self.use_openvino = self.detector.load_model()
+        # Timing controls
+        self.ocr_interval = 0.4  # 400ms minimum between OCR calls
+        self.cooldown_time = 12.0  # 12 seconds cooldown for same plate
+        
+        # State tracking
+        self.last_ocr_time = {}  # track_id -> timestamp
+        self.confirmed_plates = {}  # plate_text -> timestamp
+        self.detection_states = {}  # track_id -> state
+        
+        # Load model
+        self.detector.load_model()
     
-    def preprocess_plate_image(self, image: np.ndarray) -> np.ndarray:
-        """Preprocess plate image for better OCR"""
-        # Convert to grayscale if color
-        if len(image.shape) == 3:
-            gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-        else:
-            gray = image
-        
-        # Resize if too small
-        h, w = gray.shape[:2]
-        if w < 200:
-            scale = 200 / w
-            gray = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
-        
-        # Apply CLAHE for better contrast
-        clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
-        enhanced = clahe.apply(gray)
-        
-        # Denoise
-        denoised = cv2.fastNlMeansDenoising(enhanced, h=10)
-        
-        # Sharpen
-        kernel = np.array([[-1, -1, -1], [-1, 9, -1], [-1, -1, -1]])
-        sharpened = cv2.filter2D(denoised, -1, kernel)
-        
-        # Convert back to BGR for PaddleOCR
-        return cv2.cvtColor(sharpened, cv2.COLOR_GRAY2BGR)
-    
-    def detect_and_read(self, image: np.ndarray) -> List[Dict]:
+    def process_frame(self, frame: np.ndarray) -> Dict:
         """
-        Detect and read all plates in image
-        Returns list of {plate, confidence, bbox}
-        """
-        results = []
+        Process a single frame
         
-        if self.use_openvino:
-            # Use OpenVINO for detection
-            detections = self.detector.detect(image)
+        Returns:
+            {
+                'detections': [...],  # Yellow boxes - detected but not confirmed
+                'confirmed': [...],   # Green boxes - confirmed plates
+                'states': {...}       # Detection states for dashboard
+            }
+        """
+        current_time = time.time()
+        result = {
+            'detections': [],
+            'confirmed': [],
+            'states': {
+                'detection_active': False,
+                'ocr_active': False,
+                'plates_detected': 0,
+                'plates_confirmed': 0
+            }
+        }
+        
+        # Step 1: OpenVINO Detection
+        raw_detections = self.detector.detect(frame, conf_threshold=0.5)
+        result['states']['plates_detected'] = len(raw_detections)
+        result['states']['detection_active'] = len(raw_detections) > 0
+        
+        if not raw_detections:
+            return result
+        
+        # Step 2: Stability Check via Tracker
+        stable_detections = self.tracker.update(raw_detections, current_time)
+        
+        # Add all detections as yellow boxes
+        for det in raw_detections:
+            is_stable = any(
+                self._iou(det['bbox'], sd['bbox']) > 0.5 
+                for sd in stable_detections
+            )
+            result['detections'].append({
+                'bbox': det['bbox'],
+                'confidence': det['confidence'],
+                'stable': is_stable,
+                'state': 'stable' if is_stable else 'detecting'
+            })
+        
+        # Step 3: OCR on stable detections only
+        for det in stable_detections:
+            track_id = det.get('track_id', id(det))
             
-            for det in detections:
-                bbox = det['bbox']
-                plate_img = self.detector.crop_plate(image, bbox)
+            # Check OCR interval
+            last_ocr = self.last_ocr_time.get(track_id, 0)
+            if current_time - last_ocr < self.ocr_interval:
+                continue
+            
+            # Crop plate region
+            x1, y1, x2, y2 = det['bbox']
+            plate_crop = frame[y1:y2, x1:x2]
+            
+            if plate_crop.size == 0:
+                continue
+            
+            # Run OCR on crop ONLY
+            result['states']['ocr_active'] = True
+            plate_text, confidence = self.ocr.read_plate_crop(plate_crop)
+            self.last_ocr_time[track_id] = current_time
+            
+            if plate_text and len(plate_text) >= 7:
+                # Add to voting buffer
+                confirmed_text = self.ocr_buffer.add_reading(track_id, plate_text, confidence)
                 
-                # Preprocess
-                processed = self.preprocess_plate_image(plate_img)
-                
-                # OCR
-                text, ocr_conf = self.ocr.read_text(processed)
-                
-                if text:
-                    # Process and validate
-                    formatted = self.processor.format_plate(text)
-                    is_valid, val_conf = self.processor.validate(formatted)
-                    
-                    if is_valid:
-                        final_conf = det['confidence'] * ocr_conf * val_conf
-                        results.append({
-                            'plate': formatted.replace(" ", ""),
-                            'plate_formatted': formatted,
-                            'confidence': final_conf,
-                            'bbox': bbox,
-                            'detection_confidence': det['confidence'],
-                            'ocr_confidence': ocr_conf
+                if confirmed_text:
+                    # Check cooldown
+                    last_confirmed = self.confirmed_plates.get(confirmed_text, 0)
+                    if current_time - last_confirmed >= self.cooldown_time:
+                        # New confirmed plate!
+                        self.confirmed_plates[confirmed_text] = current_time
+                        result['confirmed'].append({
+                            'bbox': det['bbox'],
+                            'plate': confirmed_text,
+                            'confidence': confidence,
+                            'timestamp': current_time
                         })
-        else:
-            # Fallback: Use PaddleOCR detection
-            text, conf = self.ocr.read_text(image)
-            
-            if text:
-                formatted = self.processor.format_plate(text)
-                is_valid, val_conf = self.processor.validate(formatted)
-                
-                if is_valid:
-                    results.append({
-                        'plate': formatted.replace(" ", ""),
-                        'plate_formatted': formatted,
-                        'confidence': conf * val_conf,
-                        'bbox': None,
-                        'detection_confidence': 0,
-                        'ocr_confidence': conf
-                    })
+                        result['states']['plates_confirmed'] += 1
+                        
+                        # Log to terminal
+                        print(f"\n{'='*60}")
+                        print(f"🚗 PLAKA ONAYLANDI (Majority Vote)")
+                        print(f"   Plaka: {confirmed_text}")
+                        print(f"   Güven: {confidence:.1%}")
+                        print(f"   Zaman: {time.strftime('%H:%M:%S')}")
+                        print(f"{'='*60}\n")
+                        
+                        # Clear buffer for this track
+                        self.ocr_buffer.clear_track(track_id)
         
-        # Sort by confidence
-        results.sort(key=lambda x: x['confidence'], reverse=True)
-        return results
+        return result
     
-    def read_from_bytes(self, image_bytes: bytes) -> List[Dict]:
-        """Read plates from image bytes"""
-        try:
-            nparr = np.frombuffer(image_bytes, np.uint8)
-            image = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
-            if image is None:
-                return []
-            return self.detect_and_read(image)
-        except Exception as e:
-            logger.error(f"Error reading image bytes: {e}")
-            return []
-    
-    def read_from_file(self, filepath: str) -> List[Dict]:
-        """Read plates from image file"""
-        try:
-            image = cv2.imread(filepath)
-            if image is None:
-                return []
-            return self.detect_and_read(image)
-        except Exception as e:
-            logger.error(f"Error reading image file: {e}")
-            return []
+    def _iou(self, box1: List[int], box2: List[int]) -> float:
+        """Calculate IoU"""
+        x1 = max(box1[0], box2[0])
+        y1 = max(box1[1], box2[1])
+        x2 = min(box1[2], box2[2])
+        y2 = min(box1[3], box2[3])
+        
+        inter_area = max(0, x2 - x1) * max(0, y2 - y1)
+        box1_area = (box1[2] - box1[0]) * (box1[3] - box1[1])
+        box2_area = (box2[2] - box2[0]) * (box2[3] - box2[1])
+        
+        union_area = box1_area + box2_area - inter_area
+        return inter_area / union_area if union_area > 0 else 0
     
     def get_status(self) -> Dict:
         """Get engine status"""
         return {
-            'openvino_available': self.use_openvino,
-            'easyocr_available': self.ocr.ready,
-            'ready': self.ocr.ready
+            'openvino_loaded': self.detector.loaded,
+            'ocr_ready': self.ocr.ready,
+            'ready': self.detector.loaded and self.ocr.ready,
+            'active_tracks': len(self.tracker.tracked_plates),
+            'confirmed_plates': len(self.confirmed_plates)
         }
 
 
-# Singleton getter
+# Global instance
 _engine = None
 
-def get_plate_engine() -> PlateRecognitionEngine:
-    """Get plate recognition engine singleton"""
+def get_lpr_engine() -> ProfessionalLPREngine:
+    """Get or create LPR engine instance"""
     global _engine
     if _engine is None:
-        _engine = PlateRecognitionEngine()
+        _engine = ProfessionalLPREngine()
     return _engine
