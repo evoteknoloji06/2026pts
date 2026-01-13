@@ -419,11 +419,9 @@ export default function Settings() {
               <div className="p-4 bg-blue-500/10 border border-blue-500/20 rounded-lg">
                 <h4 className="text-sm font-medium text-blue-400 mb-2">Excel Format Bilgisi</h4>
                 <div className="text-xs text-zinc-400 space-y-2">
-                  <p><strong>Siteler sayfasi:</strong> ID, Site Adi, Adres, Aciklama, Hosgeldiniz Mesaji, Gule Gule Mesaji</p>
-                  <p><strong>Bloklar sayfasi:</strong> ID, Site ID, Site Adi, Blok Adi, Daire Sayisi</p>
-                  <p><strong>Daireler sayfasi:</strong> ID, Blok ID, Blok Adi, Site Adi, Daire No, Kota</p>
-                  <p><strong>Plakalar sayfasi:</strong> ID, Plaka No, Ad, Soyad, Daire ID, Blok, Site, Durum</p>
-                  <p className="mt-2 text-zinc-500">Not: ID alanlari bos birakilirsa otomatik olusturulur.</p>
+                  <p><strong>Plakalar sayfasi:</strong> Plaka No, Ad, Soyad, Site Adi, Blok Adi, Daire No, Durum (1=Izinli, 0=Yasakli)</p>
+                  <p><strong>Ornek:</strong> 06DBN786, Yahya, Kilicaslan, Gunestepe, A Blok, 1, 1</p>
+                  <p className="mt-2 text-zinc-500">Excel dosyasinda ORNEK sayfasini inceleyin.</p>
                 </div>
               </div>
             </div>
