@@ -184,8 +184,8 @@ class OpenVINODetector:
         return image[y1:y2, x1:x2].copy()
 
 
-class PaddleOCREngine:
-    """PaddleOCR based text recognition"""
+class EasyOCREngine:
+    """EasyOCR based text recognition"""
     
     _instance = None
     _lock = threading.Lock()
@@ -203,29 +203,22 @@ class PaddleOCREngine:
             return
         
         self._initialized = True
-        self.ocr = None
+        self.reader = None
         self.ready = False
         self._init_ocr()
     
     def _init_ocr(self):
-        """Initialize PaddleOCR"""
+        """Initialize EasyOCR"""
         try:
-            from paddleocr import PaddleOCR
+            import easyocr
             
             # Initialize with English (works well for plates)
-            # PaddleOCR v3.x uses different parameter names
-            self.ocr = PaddleOCR(
-                lang='en',
-                show_log=False,
-                use_doc_orientation_classify=False,
-                use_doc_unwarping=False,
-                use_textline_orientation=True,
-            )
+            self.reader = easyocr.Reader(['en'], gpu=False, verbose=False)
             self.ready = True
-            logger.info("PaddleOCR initialized successfully")
+            logger.info("EasyOCR initialized successfully")
             
         except Exception as e:
-            logger.error(f"Failed to initialize PaddleOCR: {e}")
+            logger.error(f"Failed to initialize EasyOCR: {e}")
             import traceback
             logger.error(traceback.format_exc())
             self.ready = False
@@ -235,29 +228,24 @@ class PaddleOCREngine:
         Read text from plate image
         Returns (text, confidence)
         """
-        if not self.ready or self.ocr is None:
+        if not self.ready or self.reader is None:
             return "", 0.0
         
         try:
             # Run OCR
-            result = self.ocr.predict(image)
+            results = self.reader.readtext(image, detail=1)
             
-            if not result or len(result) == 0:
+            if not results:
                 return "", 0.0
             
-            # Parse PaddleOCR v3.x result format
-            # Result is list of dicts with 'rec_texts', 'rec_scores', etc.
+            # Combine all text lines
             texts = []
             confidences = []
             
-            for item in result:
-                if isinstance(item, dict):
-                    rec_texts = item.get('rec_texts', [])
-                    rec_scores = item.get('rec_scores', [])
-                    for txt, score in zip(rec_texts, rec_scores):
-                        if txt and score > 0.5:
-                            texts.append(txt)
-                            confidences.append(score)
+            for (bbox, text, confidence) in results:
+                if text and confidence > 0.3:
+                    texts.append(text)
+                    confidences.append(confidence)
             
             if not texts:
                 return "", 0.0
@@ -405,7 +393,7 @@ class PlateRecognitionEngine:
         
         self._initialized = True
         self.detector = OpenVINODetector()
-        self.ocr = PaddleOCREngine()
+        self.ocr = EasyOCREngine()
         self.processor = PlateProcessor()
         self.use_openvino = False
         
@@ -525,7 +513,7 @@ class PlateRecognitionEngine:
         """Get engine status"""
         return {
             'openvino_available': self.use_openvino,
-            'paddleocr_available': self.ocr.ready,
+            'easyocr_available': self.ocr.ready,
             'ready': self.ocr.ready
         }
 
