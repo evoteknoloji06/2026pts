@@ -532,12 +532,13 @@ class ProfessionalLPREngine:
         self._initialized = True
         self.detector = OpenVINODetector()
         self.ocr = PlateOCR()
-        self.tracker = PlateTracker(stability_frames=3, iou_threshold=0.6)
-        self.ocr_buffer = OCRBuffer(min_readings=3, max_readings=5)
+        # Daha hızlı tespit için parametreleri gevşettim
+        self.tracker = PlateTracker(stability_frames=2, iou_threshold=0.5)
+        self.ocr_buffer = OCRBuffer(min_readings=2, max_readings=4)
         
-        # Timing controls
-        self.ocr_interval = 0.4  # 400ms minimum between OCR calls
-        self.cooldown_time = 12.0  # 12 seconds cooldown for same plate
+        # Timing controls - daha hızlı okuma
+        self.ocr_interval = 0.3  # 300ms minimum between OCR calls
+        self.cooldown_time = 8.0  # 8 seconds cooldown for same plate
         
         # State tracking
         self.last_ocr_time = {}  # track_id -> timestamp
