@@ -130,7 +130,21 @@ class CameraStream:
                     if (self.detection_enabled and 
                         self.frame_count % self.detection_interval == 0):
                         
-                        results = engine.detect_and_read(frame)
+                        # Use ROI if set
+                        detect_frame = frame
+                        roi_offset = (0, 0)
+                        if self.roi:
+                            rx1, ry1, rx2, ry2 = self.roi
+                            h, w = frame.shape[:2]
+                            rx1 = max(0, min(rx1, w))
+                            ry1 = max(0, min(ry1, h))
+                            rx2 = max(0, min(rx2, w))
+                            ry2 = max(0, min(ry2, h))
+                            if rx2 > rx1 and ry2 > ry1:
+                                detect_frame = frame[ry1:ry2, rx1:rx2]
+                                roi_offset = (rx1, ry1)
+                        
+                        results = engine.detect_and_read(detect_frame)
                         
                         for result in results:
                             plate = result['plate']
@@ -140,10 +154,31 @@ class CameraStream:
                                 current_time - self.last_detection_time < self.detection_cooldown):
                                 continue
                             
+                            # Adjust bbox for ROI offset
+                            bbox = result.get('bbox')
+                            if bbox and roi_offset != (0, 0):
+                                bbox = [
+                                    bbox[0] + roi_offset[0],
+                                    bbox[1] + roi_offset[1],
+                                    bbox[2] + roi_offset[0],
+                                    bbox[3] + roi_offset[1]
+                                ]
+                            
                             # New detection
                             self.last_detection = plate
                             self.last_detection_time = current_time
-                            self.last_detection_bbox = result.get('bbox')  # Store bbox for drawing
+                            self.last_detection_bbox = bbox
+                            
+                            # Log to terminal with visible format
+                            print(f"\n{'='*50}")
+                            print(f"🚗 PLAKA TESPİT EDİLDİ!")
+                            print(f"   Plaka: {plate}")
+                            print(f"   Güven: {result['confidence']:.2%}")
+                            print(f"   Kamera: {self.camera_id}")
+                            print(f"   Zaman: {time.strftime('%H:%M:%S')}")
+                            print(f"{'='*50}\n")
+                            
+                            logger.info(f"[{self.camera_id}] ✅ DETECTED: {plate} ({result['confidence']:.2f})")
                             
                             # Create frame thumbnail
                             frame_b64 = None
