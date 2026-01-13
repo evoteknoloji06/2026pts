@@ -69,6 +69,15 @@ export const systemApi = {
   getStatus: () => api.get('/system/status'),
 };
 
+// Stream API
+export const streamApi = {
+  start: (cameraId) => api.post(`/stream/start/${cameraId}`),
+  stop: (cameraId) => api.post(`/stream/stop/${cameraId}`),
+  getFrame: (cameraId) => api.get(`/stream/frame/${cameraId}`, { responseType: 'blob' }),
+  getFrame64: (cameraId) => api.get(`/stream/frame64/${cameraId}`),
+  getStatus: () => api.get('/stream/status'),
+};
+
 // Reports API
 export const reportsApi = {
   getDaily: (days = 7) => api.get('/reports/daily', { params: { days } }),
