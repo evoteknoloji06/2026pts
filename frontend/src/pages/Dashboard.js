@@ -285,7 +285,7 @@ export default function Dashboard() {
             <div className={`grid ${getCameraGridClass()} gap-4`}>
               {cameras.length > 0 ? (
                 cameras.map((camera) => (
-                  <CameraFeed key={camera.id} camera={camera} />
+                  <CameraFeed key={camera.id} camera={camera} gates={gates} />
                 ))
               ) : (
                 <div className="col-span-full aspect-video bg-zinc-900 rounded-lg border border-zinc-800 flex flex-col items-center justify-center text-zinc-500">
