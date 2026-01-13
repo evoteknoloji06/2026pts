@@ -384,11 +384,11 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* Main Content */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      {/* Main Content - Camera and Activity Log side by side */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4" style={{ height: 'calc(100vh - 200px)', minHeight: '400px' }}>
         {/* Camera Feeds - 2 columns */}
-        <div className="lg:col-span-2">
-          <div className={`grid ${getCameraGridClass()} gap-3`}>
+        <div className="lg:col-span-2 h-full">
+          <div className={`grid ${getCameraGridClass()} gap-3 h-full`}>
             {cameras.length > 0 ? (
               cameras.map((camera) => (
                 <CameraFeed key={camera.id} camera={camera} gates={gates} />
@@ -403,9 +403,9 @@ export default function Dashboard() {
           </div>
         </div>
 
-        {/* Activity Log - 1 column */}
-        <div className="lg:col-span-1">
-          <div className="bg-zinc-900/30 border border-zinc-800 rounded-xl overflow-hidden h-full max-h-[600px] flex flex-col">
+        {/* Activity Log - 1 column, same height as cameras */}
+        <div className="lg:col-span-1 h-full">
+          <div className="bg-zinc-900/30 border border-zinc-800 rounded-xl overflow-hidden h-full flex flex-col">
             <div className="p-3 border-b border-zinc-800 flex items-center justify-between">
               <h2 className="text-sm font-semibold text-white flex items-center gap-2">
                 <Clock size={16} className="text-blue-400" />
