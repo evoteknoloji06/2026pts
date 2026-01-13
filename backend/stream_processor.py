@@ -33,7 +33,8 @@ class CameraStream:
     """Single camera stream handler with plate detection"""
     
     def __init__(self, camera_id: str, source, stream_type: str = 'rtsp',
-                 detection_callback: Callable = None):
+                 detection_callback: Callable = None, detection_interval: int = 15,
+                 detection_cooldown: float = 2.0, roi: Optional[List[int]] = None):
         self.camera_id = camera_id
         self.source = source
         self.stream_type = stream_type
