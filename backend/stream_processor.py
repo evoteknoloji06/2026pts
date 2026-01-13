@@ -44,20 +44,25 @@ class CameraStream:
         self.running = False
         self.thread = None
         
+        # Frame data
         self.frame = None
         self.frame_lock = threading.Lock()
-        self.last_frame_time = 0
-        self.fps = 0
         self.frame_count = 0
+        self.fps = 0
+        self.last_frame_time = 0
         self.error_count = 0
         self.connected = False
         
-        # Detection settings
+        # Detection
         self.detection_enabled = True
-        self.detection_interval = 15  # Process every N frames
+        self.detection_interval = detection_interval  # Process every N frames
+        self.detection_cooldown = detection_cooldown  # Seconds between same plate detections
         self.last_detection = None
         self.last_detection_time = 0
-        self.detection_cooldown = 2.0  # Seconds between same plate detections
+        self.last_detection_bbox = None  # Store bbox for drawing
+        
+        # ROI (Region of Interest) - [x1, y1, x2, y2]
+        self.roi = roi
     
     def _build_source_url(self, url: str, username: str = None, password: str = None) -> str:
         """Build URL with credentials"""
