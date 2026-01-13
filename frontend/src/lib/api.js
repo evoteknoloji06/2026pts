@@ -59,7 +59,13 @@ export const gatesApi = {
 
 // Logs API
 export const logsApi = {
-  getAll: (params) => api.get('/logs', { params }),
+  getAll: (limitOrParams) => {
+    // Support both number (limit) and object params
+    const params = typeof limitOrParams === 'number' 
+      ? { limit: limitOrParams } 
+      : limitOrParams;
+    return api.get('/logs', { params });
+  },
   create: (data) => api.post('/logs', data),
   getLatest: () => api.get('/logs/latest'),
 };
