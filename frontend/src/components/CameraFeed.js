@@ -11,45 +11,11 @@ export default function CameraFeed({ camera, onClick, placeholder = false, gates
   const [isStreaming, setIsStreaming] = useState(false);
   const [isStarting, setIsStarting] = useState(false);
   const intervalRef = useRef(null);
-  const startAttemptedRef = useRef(false);
 
   // Find the gate associated with this camera
   const associatedGate = gates.find(g => g.id === camera?.gate_id);
 
-  // Auto-start stream when component mounts
-  useEffect(() => {
-    if (!camera?.id || placeholder || startAttemptedRef.current) return;
-
-    const autoStartStream = async () => {
-      startAttemptedRef.current = true;
-      setIsStarting(true);
-      
-      try {
-        // Start the stream
-        await streamApi.start(camera.id);
-        console.log(`Stream started for camera ${camera.id}`);
-        
-        // Wait a bit for stream to initialize
-        await new Promise(resolve => setTimeout(resolve, 1000));
-        
-        setIsStarting(false);
-      } catch (error) {
-        console.error('Auto-start stream error:', error);
-        setIsStarting(false);
-      }
-    };
-
-    autoStartStream();
-
-    return () => {
-      // Cleanup - stop stream when component unmounts
-      if (camera?.id) {
-        streamApi.stop(camera.id).catch(() => {});
-      }
-    };
-  }, [camera?.id, placeholder]);
-
-  // Fetch frames continuously
+  // Fetch frames continuously (don't start/stop streams here - Dashboard handles that)
   useEffect(() => {
     if (!camera?.id || placeholder) return;
 
@@ -60,35 +26,32 @@ export default function CameraFeed({ camera, onClick, placeholder = false, gates
           setFrameUrl(`data:image/jpeg;base64,${response.data.frame}`);
           setStreamError(false);
           setIsStreaming(true);
+          setIsStarting(false);
         } else {
-          // No frame yet but not an error
-          if (!isStarting) {
-            setStreamError(true);
-          }
           setIsStreaming(false);
+          // Don't show error immediately, might be starting
+          setTimeout(() => {
+            if (!isStreaming) setStreamError(true);
+          }, 3000);
         }
       } catch (error) {
-        if (!isStarting) {
-          setStreamError(true);
-        }
         setIsStreaming(false);
       }
     };
 
-    // Start fetching frames after a short delay
-    const startDelay = setTimeout(() => {
-      fetchFrame();
-      // Fetch frames every 100ms (10 FPS)
-      intervalRef.current = setInterval(fetchFrame, 100);
-    }, 500);
+    // Start fetching immediately
+    fetchFrame();
+
+    // Fetch frames every 100ms (10 FPS)
+    intervalRef.current = setInterval(fetchFrame, 100);
 
     return () => {
-      clearTimeout(startDelay);
       if (intervalRef.current) {
         clearInterval(intervalRef.current);
       }
+      // DON'T stop stream on unmount - let Dashboard manage it
     };
-  }, [camera?.id, placeholder, isStarting]);
+  }, [camera?.id, placeholder]);
 
   // Manual restart stream
   const handleRestartStream = async (e) => {
@@ -107,8 +70,7 @@ export default function CameraFeed({ camera, onClick, placeholder = false, gates
       await streamApi.start(camera.id);
       toast.success(`${camera.name} yeniden baslatildi`);
       
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      setIsStarting(false);
+      setTimeout(() => setIsStarting(false), 2000);
     } catch (error) {
       toast.error('Stream baslatilamadi');
       setIsStarting(false);
@@ -175,7 +137,7 @@ export default function CameraFeed({ camera, onClick, placeholder = false, gates
             </>
           ) : (
             <>
-              <Video size={32} className="text-zinc-600 mb-2 animate-pulse" />
+              <Loader2 size={32} className="text-blue-500 mb-2 animate-spin" />
               <p className="text-xs text-zinc-500">Baglaniyor...</p>
             </>
           )}
