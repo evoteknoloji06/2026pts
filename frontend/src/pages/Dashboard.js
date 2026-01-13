@@ -105,7 +105,7 @@ const LiveTicker = ({ logs }) => {
                 
                 {/* Time */}
                 <span className="text-zinc-500 text-xs">
-                  {new Date(log.timestamp).toLocaleTimeString('tr-TR')}
+                  {log.created_at ? new Date(log.created_at).toLocaleTimeString('tr-TR') : '-'}
                 </span>
                 
                 {/* Separator */}
@@ -128,7 +128,7 @@ const LiveTicker = ({ logs }) => {
                   </span>
                 )}
                 <span className="text-zinc-500 text-xs">
-                  {new Date(log.timestamp).toLocaleTimeString('tr-TR')}
+                  {log.created_at ? new Date(log.created_at).toLocaleTimeString('tr-TR') : '-'}
                 </span>
                 <span className="text-zinc-700">|</span>
               </div>
