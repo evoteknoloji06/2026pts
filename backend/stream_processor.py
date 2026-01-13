@@ -1,6 +1,14 @@
 """
-PlateGate Stream Processor
-Real-time video stream processing with plate detection
+PlateGate Professional Stream Processor
+Real-time camera stream processing with professional LPR architecture
+
+Features:
+- Fixed FPS processing (not every frame)
+- OpenVINO detection with bounding box visualization
+- Stability check before OCR
+- Multi-frame voting for confirmation
+- Separate detection states (yellow/green)
+- Cooldown for duplicate prevention
 """
 
 import cv2
@@ -10,84 +18,146 @@ import queue
 import time
 import logging
 import base64
-from typing import Dict, Optional, Callable, List
+from typing import Dict, List, Optional, Callable
 from dataclasses import dataclass
-from datetime import datetime
+from enum import Enum
 
 logger = logging.getLogger(__name__)
 
 
+class DetectionState(Enum):
+    NONE = "none"
+    DETECTING = "detecting"  # Yellow - plate detected
+    STABLE = "stable"        # Yellow - stable detection
+    CONFIRMED = "confirmed"  # Green - OCR confirmed
+
+
 @dataclass
 class PlateDetection:
-    """Plate detection result"""
     camera_id: str
-    plate: str
-    plate_formatted: str
+    plate_number: str
     confidence: float
-    bbox: Optional[List[int]]
+    bbox: List[int]
     timestamp: float
-    frame_base64: Optional[str] = None
+    image_path: Optional[str] = None
+    state: DetectionState = DetectionState.CONFIRMED
 
 
 class CameraStream:
-    """Single camera stream handler with plate detection"""
+    """
+    Professional camera stream processor
     
-    def __init__(self, camera_id: str, source, stream_type: str = 'rtsp',
-                 detection_callback: Callable = None, detection_interval: int = 15,
-                 detection_cooldown: float = 2.0, roi: Optional[List[int]] = None):
+    Architecture:
+    - Captures frames at camera FPS
+    - Processes for detection at fixed interval (e.g., every 3rd frame)
+    - Draws detection boxes on display frame
+    - Routes stable detections to OCR
+    """
+    
+    def __init__(
+        self,
+        camera_id: str,
+        source: str,  # RTSP URL or webcam index
+        username: str = None,
+        password: str = None,
+        detection_callback: Callable[[PlateDetection], None] = None,
+        process_fps: int = 10,  # Process N frames per second
+        roi: List[int] = None
+    ):
         self.camera_id = camera_id
-        self.source = source
-        self.stream_type = stream_type
+        self.source = self._build_source_url(source, username, password)
         self.detection_callback = detection_callback
+        self.process_fps = process_fps
+        self.roi = roi  # [x1, y1, x2, y2]
         
+        # Threading
         self.cap = None
-        self.running = False
         self.thread = None
+        self.running = False
+        self.connected = False
+        self.error_count = 0
         
         # Frame data
         self.frame = None
+        self.display_frame = None  # Frame with detection boxes
         self.frame_lock = threading.Lock()
         self.frame_count = 0
-        self.fps = 0
-        self.last_frame_time = 0
-        self.error_count = 0
-        self.connected = False
+        self.actual_fps = 0
+        self.last_fps_time = time.time()
+        self.fps_frame_count = 0
         
-        # Detection
-        self.detection_enabled = True
-        self.detection_interval = detection_interval  # Process every N frames
-        self.detection_cooldown = detection_cooldown  # Seconds between same plate detections
-        self.last_detection = None
-        self.last_detection_time = 0
-        self.last_detection_bbox = None  # Store bbox for drawing
+        # Detection state for dashboard
+        self.current_detections = []  # Raw detections (yellow)
+        self.stable_detections = []   # Stable (yellow solid)
+        self.confirmed_plate = None   # Confirmed (green)
+        self.confirmed_bbox = None
+        self.confirmed_time = 0
+        self.detection_state = DetectionState.NONE
         
-        # ROI (Region of Interest) - [x1, y1, x2, y2]
-        self.roi = roi
+        # Stats
+        self.stats = {
+            'frames_processed': 0,
+            'detections': 0,
+            'confirmations': 0,
+            'ocr_calls': 0,
+            'last_error': None
+        }
     
-    def _build_source_url(self, url: str, username: str = None, password: str = None) -> str:
-        """Build URL with credentials"""
+    def _build_source_url(self, url: str, username: str, password: str) -> any:
+        """Build source URL with credentials or return webcam index"""
+        if url is None:
+            return 0
+        
+        try:
+            webcam_id = int(url)
+            return webcam_id
+        except (ValueError, TypeError):
+            pass
+        
         if username and password and '://' in url:
             protocol, rest = url.split('://', 1)
             return f"{protocol}://{username}:{password}@{rest}"
+        
         return url
     
+    def start(self):
+        """Start stream processing"""
+        if self.running:
+            return
+        
+        self.running = True
+        self.thread = threading.Thread(target=self._capture_loop, daemon=True)
+        self.thread.start()
+        logger.info(f"[{self.camera_id}] Stream started")
+    
+    def stop(self):
+        """Stop stream processing"""
+        self.running = False
+        if self.thread:
+            self.thread.join(timeout=3)
+        if self.cap:
+            self.cap.release()
+        logger.info(f"[{self.camera_id}] Stream stopped")
+    
     def _capture_loop(self):
-        """Main capture and detection loop"""
-        from plate_engine import get_plate_engine
-        engine = get_plate_engine()
+        """Main capture and processing loop"""
+        from plate_engine import get_lpr_engine
+        engine = get_lpr_engine()
         
         reconnect_delay = 1
         max_reconnect_delay = 30
+        process_interval = 1.0 / self.process_fps  # Time between processing
+        last_process_time = 0
         
-        logger.info(f"[{self.camera_id}] Starting capture loop with source: {self.source} (type: {type(self.source)})")
+        logger.info(f"[{self.camera_id}] Starting capture loop - source: {self.source}")
         
         while self.running:
             try:
                 # Open capture
-                logger.info(f"[{self.camera_id}] Opening VideoCapture...")
+                logger.info(f"[{self.camera_id}] Opening camera...")
                 self.cap = cv2.VideoCapture(self.source)
                 
-                # Set properties for webcam
+                # Configure
                 if isinstance(self.source, int):
                     self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
                     self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
@@ -96,9 +166,9 @@ class CameraStream:
                 self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
                 
                 if not self.cap.isOpened():
-                    logger.error(f"[{self.camera_id}] Failed to open camera: {self.source}")
+                    logger.error(f"[{self.camera_id}] Failed to open camera")
                     self.connected = False
-                    self.error_count += 1
+                    self.stats['last_error'] = 'Camera connection failed'
                     time.sleep(reconnect_delay)
                     reconnect_delay = min(reconnect_delay * 2, max_reconnect_delay)
                     continue
@@ -107,178 +177,189 @@ class CameraStream:
                 self.connected = True
                 self.error_count = 0
                 reconnect_delay = 1
-                logger.info(f"[{self.camera_id}] Stream connected successfully!")
+                logger.info(f"[{self.camera_id}] Camera connected successfully!")
                 
-                while self.running:
+                # Capture loop
+                while self.running and self.connected:
                     ret, frame = self.cap.read()
                     
                     if not ret:
                         logger.warning(f"[{self.camera_id}] Frame read failed")
-                        self.connected = False
-                        break
+                        self.error_count += 1
+                        if self.error_count > 10:
+                            self.connected = False
+                            break
+                        continue
                     
-                    # Update frame
+                    self.error_count = 0
+                    self.frame_count += 1
                     current_time = time.time()
-                    with self.frame_lock:
-                        self.frame = frame.copy()
-                        self.frame_count += 1
-                        if self.last_frame_time > 0:
-                            self.fps = 1.0 / (current_time - self.last_frame_time)
-                        self.last_frame_time = current_time
                     
-                    # Run detection
-                    if (self.detection_enabled and 
-                        self.frame_count % self.detection_interval == 0):
+                    # Calculate FPS
+                    self.fps_frame_count += 1
+                    if current_time - self.last_fps_time >= 1.0:
+                        self.actual_fps = self.fps_frame_count
+                        self.fps_frame_count = 0
+                        self.last_fps_time = current_time
+                    
+                    # Create display frame
+                    display_frame = frame.copy()
+                    
+                    # Apply ROI crop for processing if set
+                    process_frame = frame
+                    roi_offset = (0, 0)
+                    if self.roi:
+                        rx1, ry1, rx2, ry2 = self.roi
+                        h, w = frame.shape[:2]
+                        rx1, ry1 = max(0, rx1), max(0, ry1)
+                        rx2, ry2 = min(w, rx2), min(h, ry2)
+                        if rx2 > rx1 and ry2 > ry1:
+                            process_frame = frame[ry1:ry2, rx1:rx2]
+                            roi_offset = (rx1, ry1)
+                            # Draw ROI on display frame
+                            cv2.rectangle(display_frame, (rx1, ry1), (rx2, ry2), (0, 255, 255), 2)
+                            cv2.putText(display_frame, "ROI", (rx1+5, ry1+20), 
+                                       cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 255), 1)
+                    
+                    # Process at fixed interval
+                    if current_time - last_process_time >= process_interval:
+                        last_process_time = current_time
+                        self.stats['frames_processed'] += 1
                         
-                        # Use ROI if set
-                        detect_frame = frame
-                        roi_offset = (0, 0)
-                        if self.roi:
-                            rx1, ry1, rx2, ry2 = self.roi
-                            h, w = frame.shape[:2]
-                            rx1 = max(0, min(rx1, w))
-                            ry1 = max(0, min(ry1, h))
-                            rx2 = max(0, min(rx2, w))
-                            ry2 = max(0, min(ry2, h))
-                            if rx2 > rx1 and ry2 > ry1:
-                                detect_frame = frame[ry1:ry2, rx1:rx2]
-                                roi_offset = (rx1, ry1)
+                        # Run LPR engine
+                        result = engine.process_frame(process_frame)
                         
-                        results = engine.detect_and_read(detect_frame)
+                        # Adjust bboxes for ROI offset
+                        for det in result['detections']:
+                            det['bbox'] = [
+                                det['bbox'][0] + roi_offset[0],
+                                det['bbox'][1] + roi_offset[1],
+                                det['bbox'][2] + roi_offset[0],
+                                det['bbox'][3] + roi_offset[1]
+                            ]
                         
-                        for result in results:
-                            plate = result['plate']
+                        for conf in result['confirmed']:
+                            conf['bbox'] = [
+                                conf['bbox'][0] + roi_offset[0],
+                                conf['bbox'][1] + roi_offset[1],
+                                conf['bbox'][2] + roi_offset[0],
+                                conf['bbox'][3] + roi_offset[1]
+                            ]
+                        
+                        # Update state
+                        self.current_detections = result['detections']
+                        self.stats['detections'] += len(result['detections'])
+                        
+                        # Update detection state
+                        if result['confirmed']:
+                            self.detection_state = DetectionState.CONFIRMED
+                        elif any(d.get('stable') for d in result['detections']):
+                            self.detection_state = DetectionState.STABLE
+                        elif result['detections']:
+                            self.detection_state = DetectionState.DETECTING
+                        else:
+                            self.detection_state = DetectionState.NONE
+                        
+                        # Handle confirmed plates
+                        for conf in result['confirmed']:
+                            self.confirmed_plate = conf['plate']
+                            self.confirmed_bbox = conf['bbox']
+                            self.confirmed_time = current_time
+                            self.stats['confirmations'] += 1
                             
-                            # Check cooldown
-                            if (self.last_detection == plate and 
-                                current_time - self.last_detection_time < self.detection_cooldown):
-                                continue
-                            
-                            # Adjust bbox for ROI offset
-                            bbox = result.get('bbox')
-                            if bbox and roi_offset != (0, 0):
-                                bbox = [
-                                    bbox[0] + roi_offset[0],
-                                    bbox[1] + roi_offset[1],
-                                    bbox[2] + roi_offset[0],
-                                    bbox[3] + roi_offset[1]
-                                ]
-                            
-                            # New detection
-                            self.last_detection = plate
-                            self.last_detection_time = current_time
-                            self.last_detection_bbox = bbox
-                            
-                            # Log to terminal with visible format
-                            print(f"\n{'='*50}")
-                            print(f"🚗 PLAKA TESPİT EDİLDİ!")
-                            print(f"   Plaka: {plate}")
-                            print(f"   Güven: {result['confidence']:.2%}")
-                            print(f"   Kamera: {self.camera_id}")
-                            print(f"   Zaman: {time.strftime('%H:%M:%S')}")
-                            print(f"{'='*50}\n")
-                            
-                            logger.info(f"[{self.camera_id}] ✅ DETECTED: {plate} ({result['confidence']:.2f})")
-                            
-                            # Create frame thumbnail
-                            frame_b64 = None
-                            try:
-                                _, buffer = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, 70])
-                                frame_b64 = base64.b64encode(buffer).decode('utf-8')
-                            except:
-                                pass
-                            
-                            detection = PlateDetection(
-                                camera_id=self.camera_id,
-                                plate=plate,
-                                plate_formatted=result['plate_formatted'],
-                                confidence=result['confidence'],
-                                bbox=result.get('bbox'),
-                                timestamp=current_time,
-                                frame_base64=frame_b64
-                            )
-                            
-                            logger.info(f"[{self.camera_id}] Detected: {plate} ({result['confidence']:.2f})")
-                            
+                            # Trigger callback
                             if self.detection_callback:
-                                try:
-                                    self.detection_callback(detection)
-                                except Exception as e:
-                                    logger.error(f"Detection callback error: {e}")
+                                detection = PlateDetection(
+                                    camera_id=self.camera_id,
+                                    plate_number=conf['plate'],
+                                    confidence=conf['confidence'],
+                                    bbox=conf['bbox'],
+                                    timestamp=current_time,
+                                    state=DetectionState.CONFIRMED
+                                )
+                                self.detection_callback(detection)
                     
-                    # Small delay
-                    time.sleep(0.01)
+                    # Draw detection boxes on display frame
+                    display_frame = self._draw_detections(display_frame, current_time)
                     
+                    # Store frames
+                    with self.frame_lock:
+                        self.frame = frame
+                        self.display_frame = display_frame
+                
             except Exception as e:
                 logger.error(f"[{self.camera_id}] Stream error: {e}")
+                self.stats['last_error'] = str(e)
                 self.connected = False
-                self.error_count += 1
+                time.sleep(reconnect_delay)
+                reconnect_delay = min(reconnect_delay * 2, max_reconnect_delay)
+            
             finally:
                 if self.cap:
                     self.cap.release()
-                    self.cap = None
-        
-        logger.info(f"[{self.camera_id}] Capture loop ended")
     
-    def start(self):
-        """Start stream capture"""
-        if self.running:
-            return
+    def _draw_detections(self, frame: np.ndarray, current_time: float) -> np.ndarray:
+        """Draw detection boxes on frame"""
         
-        self.running = True
-        self.thread = threading.Thread(target=self._capture_loop, daemon=True)
-        self.thread.start()
-        logger.info(f"[{self.camera_id}] Started")
-    
-    def stop(self):
-        """Stop stream capture"""
-        self.running = False
-        if self.thread:
-            self.thread.join(timeout=5)
-        if self.cap:
-            self.cap.release()
-        logger.info(f"[{self.camera_id}] Stopped")
+        # Draw detecting/stable plates (YELLOW)
+        for det in self.current_detections:
+            x1, y1, x2, y2 = det['bbox']
+            is_stable = det.get('stable', False)
+            
+            if is_stable:
+                # Solid yellow for stable
+                cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 255, 255), 3)
+                label = f"STABIL {det['confidence']:.0%}"
+            else:
+                # Dashed yellow for detecting
+                cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 200, 255), 2)
+                label = f"TESPIT {det['confidence']:.0%}"
+            
+            # Label background
+            (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 1)
+            cv2.rectangle(frame, (x1, y1-th-8), (x1+tw+8, y1), (0, 200, 255), -1)
+            cv2.putText(frame, label, (x1+4, y1-4), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 1)
+        
+        # Draw confirmed plate (GREEN) - show for 3 seconds
+        if self.confirmed_plate and current_time - self.confirmed_time < 3.0:
+            if self.confirmed_bbox:
+                x1, y1, x2, y2 = self.confirmed_bbox
+                
+                # Thick green box
+                cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 255, 0), 4)
+                
+                # Plate text with background
+                label = self.confirmed_plate
+                font_scale = 1.0
+                thickness = 2
+                (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, font_scale, thickness)
+                
+                # Green background
+                cv2.rectangle(frame, (x1, y1-th-16), (x1+tw+16, y1), (0, 255, 0), -1)
+                cv2.putText(frame, label, (x1+8, y1-8), cv2.FONT_HERSHEY_SIMPLEX, font_scale, (0, 0, 0), thickness)
+                
+                # "ONAYLANDI" badge
+                badge = "ONAYLANDI"
+                (bw, bh), _ = cv2.getTextSize(badge, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 1)
+                cv2.rectangle(frame, (x2-bw-8, y2), (x2, y2+bh+8), (0, 255, 0), -1)
+                cv2.putText(frame, badge, (x2-bw-4, y2+bh+4), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 1)
+        
+        # Draw stats overlay
+        stats_text = f"FPS: {self.actual_fps} | Det: {len(self.current_detections)} | State: {self.detection_state.value}"
+        cv2.putText(frame, stats_text, (10, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
+        
+        return frame
     
     def get_frame(self) -> Optional[bytes]:
-        """Get current frame as JPEG with detection boxes"""
+        """Get current display frame as JPEG (with detection boxes)"""
         with self.frame_lock:
-            if self.frame is None:
+            if self.display_frame is None:
                 return None
-            
-            display_frame = self.frame.copy()
-            
-            # Draw last detection box if recent (within 2 seconds)
-            if (self.last_detection and 
-                self.last_detection_bbox and 
-                time.time() - self.last_detection_time < 2.0):
-                
-                x1, y1, x2, y2 = self.last_detection_bbox
-                # Draw green box for detection
-                cv2.rectangle(display_frame, (x1, y1), (x2, y2), (0, 255, 0), 3)
-                
-                # Draw plate text background
-                text = self.last_detection
-                font = cv2.FONT_HERSHEY_SIMPLEX
-                font_scale = 0.8
-                thickness = 2
-                (text_w, text_h), _ = cv2.getTextSize(text, font, font_scale, thickness)
-                
-                # Background rectangle
-                cv2.rectangle(display_frame, (x1, y1 - text_h - 10), (x1 + text_w + 10, y1), (0, 255, 0), -1)
-                # Text
-                cv2.putText(display_frame, text, (x1 + 5, y1 - 5), font, font_scale, (0, 0, 0), thickness)
-            
-            # Draw ROI if set
-            if self.roi:
-                rx1, ry1, rx2, ry2 = self.roi
-                cv2.rectangle(display_frame, (rx1, ry1), (rx2, ry2), (255, 255, 0), 2)
-                cv2.putText(display_frame, "ROI", (rx1 + 5, ry1 + 20), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 0), 1)
-            
-            ret, buffer = cv2.imencode('.jpg', display_frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
+            ret, buffer = cv2.imencode('.jpg', self.display_frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
             return buffer.tobytes() if ret else None
     
     def get_frame_base64(self) -> Optional[str]:
-        """Get current frame as base64"""
+        """Get current display frame as base64"""
         frame_bytes = self.get_frame()
         if frame_bytes:
             return base64.b64encode(frame_bytes).decode('utf-8')
@@ -288,14 +369,14 @@ class CameraStream:
         """Get stream status"""
         return {
             'camera_id': self.camera_id,
-            'running': self.running,
             'connected': self.connected,
-            'fps': round(self.fps, 1),
+            'running': self.running,
+            'fps': self.actual_fps,
             'frame_count': self.frame_count,
-            'error_count': self.error_count,
-            'has_frame': self.frame is not None,
-            'last_detection': self.last_detection,
-            'detection_enabled': self.detection_enabled
+            'detection_state': self.detection_state.value,
+            'current_detections': len(self.current_detections),
+            'last_confirmed': self.confirmed_plate,
+            'stats': self.stats
         }
 
 
@@ -320,128 +401,91 @@ class StreamManager:
         self._initialized = True
         self.streams: Dict[str, CameraStream] = {}
         self.detection_queue = queue.Queue(maxsize=100)
-        self._callbacks = []
     
-    def add_detection_callback(self, callback: Callable):
-        """Add global detection callback"""
-        self._callbacks.append(callback)
-    
-    def _on_detection(self, detection: PlateDetection):
-        """Handle plate detection"""
-        # Add to queue
+    def start_stream(
+        self,
+        camera_id: str,
+        source: str,
+        username: str = None,
+        password: str = None,
+        roi: List[int] = None
+    ) -> bool:
+        """Start a camera stream"""
         try:
-            self.detection_queue.put_nowait(detection)
-        except queue.Full:
-            # Remove oldest and add new
-            try:
-                self.detection_queue.get_nowait()
-                self.detection_queue.put_nowait(detection)
-            except:
-                pass
-        
-        # Call global callbacks
-        for callback in self._callbacks:
-            try:
-                callback(detection)
-            except Exception as e:
-                logger.error(f"Detection callback error: {e}")
-    
-    def add_camera(self, camera_id: str, stream_url: str = None, 
-                   stream_type: str = 'rtsp', webcam_id: str = '0',
-                   username: str = None, password: str = None,
-                   detection_interval: int = 15, detection_cooldown: float = 2.0,
-                   roi: Optional[List[int]] = None) -> bool:
-        """Add a camera stream"""
-        with self._lock:
+            # Stop existing stream if any
             if camera_id in self.streams:
-                logger.warning(f"Camera {camera_id} already exists")
-                return False
+                self.streams[camera_id].stop()
             
-            # Build source
-            if stream_type == 'webcam':
-                source = int(webcam_id) if webcam_id and webcam_id.isdigit() else 0
-            else:
-                if not stream_url:
-                    logger.error(f"No URL for camera {camera_id}")
-                    return False
-                
-                if username and password and '://' in stream_url:
-                    protocol, rest = stream_url.split('://', 1)
-                    source = f"{protocol}://{username}:{password}@{rest}"
-                else:
-                    source = stream_url
-            
+            # Create new stream
             stream = CameraStream(
                 camera_id=camera_id,
                 source=source,
-                stream_type=stream_type,
+                username=username,
+                password=password,
                 detection_callback=self._on_detection,
-                detection_interval=detection_interval,
-                detection_cooldown=detection_cooldown,
+                process_fps=10,  # Process 10 frames per second
                 roi=roi
             )
             
-            self.streams[camera_id] = stream
             stream.start()
+            self.streams[camera_id] = stream
             
-            logger.info(f"Added camera {camera_id}")
+            logger.info(f"Stream started: {camera_id}")
             return True
+            
+        except Exception as e:
+            logger.error(f"Failed to start stream {camera_id}: {e}")
+            return False
     
-    def remove_camera(self, camera_id: str) -> bool:
-        """Remove a camera stream"""
-        with self._lock:
-            if camera_id not in self.streams:
-                return False
-            
-            stream = self.streams.pop(camera_id)
-            stream.stop()
-            
-            logger.info(f"Removed camera {camera_id}")
+    def stop_stream(self, camera_id: str) -> bool:
+        """Stop a camera stream"""
+        if camera_id in self.streams:
+            self.streams[camera_id].stop()
+            del self.streams[camera_id]
+            logger.info(f"Stream stopped: {camera_id}")
             return True
+        return False
     
     def get_frame(self, camera_id: str) -> Optional[bytes]:
-        """Get frame from camera"""
-        stream = self.streams.get(camera_id)
-        return stream.get_frame() if stream else None
+        """Get frame from stream"""
+        if camera_id in self.streams:
+            return self.streams[camera_id].get_frame()
+        return None
     
     def get_frame_base64(self, camera_id: str) -> Optional[str]:
         """Get frame as base64"""
-        stream = self.streams.get(camera_id)
-        return stream.get_frame_base64() if stream else None
+        if camera_id in self.streams:
+            return self.streams[camera_id].get_frame_base64()
+        return None
     
-    def get_detections(self, max_items: int = 10) -> List[PlateDetection]:
-        """Get recent detections"""
-        detections = []
-        while len(detections) < max_items:
-            try:
-                det = self.detection_queue.get_nowait()
-                detections.append(det)
-            except queue.Empty:
-                break
-        return detections
+    def get_status(self) -> Dict:
+        """Get all streams status"""
+        return {
+            camera_id: stream.get_status()
+            for camera_id, stream in self.streams.items()
+        }
     
-    def get_status(self, camera_id: str = None) -> Dict:
-        """Get stream status"""
-        if camera_id:
-            stream = self.streams.get(camera_id)
-            return stream.get_status() if stream else None
-        return {cid: s.get_status() for cid, s in self.streams.items()}
+    def get_detection(self, timeout: float = 0.1) -> Optional[PlateDetection]:
+        """Get next detection from queue"""
+        try:
+            return self.detection_queue.get(timeout=timeout)
+        except queue.Empty:
+            return None
     
-    def set_detection_enabled(self, camera_id: str, enabled: bool):
-        """Enable/disable detection for camera"""
-        stream = self.streams.get(camera_id)
-        if stream:
-            stream.detection_enabled = enabled
-    
-    def stop_all(self):
-        """Stop all streams"""
-        for stream in self.streams.values():
-            stream.stop()
-        self.streams.clear()
-        logger.info("All streams stopped")
+    def _on_detection(self, detection: PlateDetection):
+        """Handle plate detection"""
+        try:
+            self.detection_queue.put_nowait(detection)
+        except queue.Full:
+            pass
 
 
-# Singleton getter
+# Global instance
+_stream_manager = None
+
 def get_stream_manager() -> StreamManager:
-    """Get stream manager singleton"""
-    return StreamManager()
+    """Get or create stream manager instance"""
+    global _stream_manager
+    if _stream_manager is None:
+        _stream_manager = StreamManager()
+    return _stream_manager
