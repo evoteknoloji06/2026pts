@@ -17,7 +17,7 @@ if %errorLevel% neq 0 (
     echo  [HATA] Yonetici olarak calistirin!
     echo  Sag tiklayin ve "Yonetici olarak calistir" secin.
     pause
-    exit /b 1
+    goto :end
 )
 
 :: Set paths
@@ -26,9 +26,7 @@ set "BACKEND_DIR=%INSTALL_DIR%backend"
 set "FRONTEND_DIR=%INSTALL_DIR%frontend"
 set "VENV_DIR=%BACKEND_DIR%\venv"
 set "MODELS_DIR=%BACKEND_DIR%\models"
-set "PROGRESS=0"
 
-:: Progress bar function
 call :show_progress 0 "Baslatiliyor..."
 
 echo.
@@ -46,7 +44,7 @@ if %errorLevel% neq 0 (
     if not exist "%TEMP%\python_installer.exe" (
         echo  [HATA] Python indirilemedi. Internet baglantinizi kontrol edin.
         pause
-        exit /b 1
+        goto :end
     )
     
     echo  Python kuruluyor...
@@ -55,7 +53,6 @@ if %errorLevel% neq 0 (
     timeout /t 15 /nobreak >nul
     del "%TEMP%\python_installer.exe" 2>nul
     
-    :: Refresh PATH
     set "PATH=%PATH%;C:\Python311;C:\Python311\Scripts"
 ) else (
     echo  [OK] Python mevcut
@@ -78,7 +75,7 @@ python -m venv "%VENV_DIR%"
 if %errorLevel% neq 0 (
     echo  [HATA] Sanal ortam olusturulamadi!
     pause
-    exit /b 1
+    goto :end
 )
 
 call "%VENV_DIR%\Scripts\activate.bat"
@@ -99,25 +96,20 @@ echo  [4/7] Python paketleri kuruluyor...
 echo  ----------------------------------------
 call :show_progress 35 "Temel paketler kuruluyor..."
 
-:: Core packages
 pip install --quiet fastapi uvicorn python-dotenv pydantic psutil httpx aiosqlite python-multipart 2>nul
 call :show_progress 40 "FastAPI kuruldu"
 
-:: OpenCV and image processing
 pip install --quiet opencv-python-headless numpy pillow 2>nul
 call :show_progress 45 "OpenCV kuruldu"
 
-:: OpenVINO
 echo  OpenVINO kuruluyor (bu biraz zaman alabilir)...
 pip install --quiet openvino 2>nul
 call :show_progress 55 "OpenVINO kuruldu"
 
-:: EasyOCR
 echo  EasyOCR kuruluyor (bu biraz zaman alabilir)...
 pip install --quiet easyocr 2>nul
 call :show_progress 65 "EasyOCR kuruldu"
 
-:: Excel support
 pip install --quiet openpyxl 2>nul
 call :show_progress 68 "Excel destegi eklendi"
 
@@ -128,7 +120,6 @@ echo  [5/7] OCR modelleri indiriliyor...
 echo  ----------------------------------------
 call :show_progress 70 "OCR modelleri indiriliyor..."
 
-:: Pre-download EasyOCR models
 python -c "import easyocr; reader = easyocr.Reader(['en'], gpu=False, verbose=False)" 2>nul
 echo  [OK] OCR modelleri hazir
 call :show_progress 75 "OCR modelleri hazir"
@@ -147,7 +138,7 @@ if %errorLevel% neq 0 (
     if not exist "%TEMP%\node_installer.msi" (
         echo  [HATA] Node.js indirilemedi.
         pause
-        exit /b 1
+        goto :end
     )
     
     msiexec /i "%TEMP%\node_installer.msi" /quiet /norestart
@@ -178,23 +169,21 @@ echo.
 echo  Yapilandirma dosyalari kontrol ediliyor...
 echo  ----------------------------------------
 
-:: Backend .env
 if not exist "%BACKEND_DIR%\.env" (
     echo CORS_ORIGINS=*> "%BACKEND_DIR%\.env"
     echo  [OK] Backend .env olusturuldu
 )
 
-:: Frontend .env
 if not exist "%FRONTEND_DIR%\.env" (
     echo REACT_APP_BACKEND_URL=http://localhost:8001> "%FRONTEND_DIR%\.env"
     echo  [OK] Frontend .env olusturuldu
 )
 
-call :show_progress 100 "Kurulum tamamlandi!"
+call :show_progress 100 "Kurulum tamamlandi"
 
 echo.
 echo  ========================================
-echo     KURULUM TAMAMLANDI!
+echo     KURULUM TAMAMLANDI
 echo  ========================================
 echo.
 echo  Sistemi baslatmak icin: start.bat
@@ -206,7 +195,7 @@ echo  LCD Display: http://localhost:3000/lcd
 echo.
 echo  ========================================
 pause
-exit /b 0
+goto :end
 
 :show_progress
 set "PERCENT=%~1"
@@ -217,3 +206,6 @@ for /L %%i in (1,1,%BARS%) do set "BAR=!BAR!#"
 for /L %%i in (!BARS!,1,19) do set "BAR=!BAR! "
 echo  [!BAR!] %PERCENT%%% - %MSG%
 goto :eof
+
+:end
+endlocal
