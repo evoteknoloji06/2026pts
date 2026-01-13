@@ -446,6 +446,25 @@ class StreamManager:
             return True
         return False
     
+    # Aliases for server.py compatibility
+    def add_camera(self, camera_id: str, stream_url: str = None, stream_type: str = 'rtsp', 
+                   webcam_id: str = '0', username: str = None, password: str = None, roi: List[int] = None) -> bool:
+        """Add and start a camera stream (alias for start_stream)"""
+        # Determine source based on stream_type
+        if stream_type == 'webcam':
+            try:
+                source = int(webcam_id) if webcam_id else 0
+            except (ValueError, TypeError):
+                source = 0
+        else:
+            source = stream_url
+        
+        return self.start_stream(camera_id, source, username, password, roi)
+    
+    def remove_camera(self, camera_id: str) -> bool:
+        """Remove a camera stream (alias for stop_stream)"""
+        return self.stop_stream(camera_id)
+    
     def get_frame(self, camera_id: str) -> Optional[bytes]:
         """Get frame from stream"""
         if camera_id in self.streams:
