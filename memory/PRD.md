@@ -1,26 +1,22 @@
-# PlateGate LPR System v2.4 - PRD
+# PlateGate LPR System v2.5 - PRD
 
 ## Proje Özeti
 Ticari seviyede Türk plaka tanıma sistemi (License Plate Recognition - LPR). OpenVINO detection + EasyOCR recognition. 1-4 kamera desteği, kapı kontrolü, kota sistemi ve raporlama özellikleri.
 
-## Kullanıcı Tercihleri
-- OCR Motoru: OpenVINO (plaka tespiti) + EasyOCR (karakter tanıma)
-- Veritabanı: SQLite
-- Arayüz Dili: Türkçe
-- Kapı Kontrolü: HTTP GET/POST
-- Raporlama: Günlük/Saatlik istatistikler
-- Kota Sistemi: Daire başına araç limiti
+## v2.5 Tamamlanan Özellikler (13 Ocak 2026)
 
-## v2.4 Tamamlanan Özellikler (13 Ocak 2026)
+### UI/UX Düzeltmeleri
+- [x] **Menü navigasyonu** - Tüm sayfalar (Kameralar, Plakalar, Kapılar, Siteler, Loglar, Raporlar, Ayarlar) düzgün çalışıyor
+- [x] **Live Ticker yeniden tasarlandı** - Artık kaydırmalı değil, sadece en son okunan plakayı gösteriyor
+- [x] **Z-index düzeltildi** - Ticker sol menünün altına girmiyor (left-16 ile başlıyor)
+- [x] **Tarih formatları** - timestamp → created_at düzeltildi
 
-### Dashboard Kamera Düzeltmesi
-- [x] ENGINE_AVAILABLE import hatası düzeltildi
-- [x] StreamManager add_camera/remove_camera alias'ları eklendi
-- [x] logsApi.getAll sayı/obje parametre desteği eklendi
-- [x] Tarih formatları düzeltildi (timestamp -> created_at)
-- [x] Kameralar artık Dashboard'da görünüyor
+### Backend Düzeltmeleri
+- [x] **Stream Manager** - add_camera/remove_camera alias'ları eklendi
+- [x] **OCR Status API** - Doğru field isimleri (openvino_loaded, ocr_ready)
+- [x] **ENGINE_AVAILABLE** - Import hatası düzeltildi
 
-### Professional LPR Pipeline
+### Professional LPR Pipeline (Hazır)
 - [x] OpenVINO YOLOv8 plaka tespiti
 - [x] EasyOCR karakter tanıma (sadece crop üzerinde)
 - [x] IoU tabanlı stabilite kontrolü (3 frame, %60 threshold)
@@ -29,61 +25,53 @@ Ticari seviyede Türk plaka tanıma sistemi (License Plate Recognition - LPR). O
 - [x] Cooldown sistemi (12 saniye aynı plaka için)
 - [x] Bounding box çizimi (sarı: tespit, yeşil: onaylı)
 
-### Dashboard Özellikleri
-- [x] Kamera feed görüntüleme
-- [x] Son hareketler listesi (tıklanabilir)
-- [x] Live ticker (kaydırmalı plaka akışı)
-- [x] Sistem durumu göstergesi (CPU, RAM)
-- [x] Kapı açma butonu (kamera bazlı)
-- [x] GİRİŞ/ÇIKIŞ etiketleri
-
 ## Dosya Yapısı
 ```
 /app/
-  install.bat           - Windows kurulum
-  start.bat             - Servisleri başlat
-  stop.bat              - Servisleri durdur
-  uninstall.bat         - Kaldır
+  install.bat, start.bat, stop.bat, uninstall.bat
   backend/
     server.py           - Ana API
     plate_engine.py     - Professional LPR Engine
     stream_processor.py - Stream Manager
     requirements.txt
-    models/             - OpenVINO model dosyaları
-    plategate.db        - SQLite veritabanı
+    plategate.db
   frontend/
-    src/pages/          - React sayfaları
-    src/components/     - React bileşenler
+    src/pages/          - Dashboard, Cameras, Plates, Gates, Sites, Logs, Reports, Settings
+    src/components/     - Layout, CameraFeed, UI components
     src/lib/api.js      - API client
-  tests/
-    test_plategate_api.py - Backend API testleri
 ```
 
-## API Endpoints
-| Endpoint | Method | Açıklama |
-|----------|--------|----------|
-| /api/cameras | GET | Kamera listesi |
-| /api/stream/start/{id} | POST | Stream başlat |
-| /api/stream/stop/{id} | POST | Stream durdur |
-| /api/stream/frame64/{id} | GET | Base64 frame al |
-| /api/stream/status | GET | Tüm stream durumları |
-| /api/ocr/status | GET | OCR motor durumu |
-| /api/logs | GET | Hareket kayıtları |
-| /api/check-plate | POST | Plaka kontrol |
-| /api/export/excel | GET | Excel export |
-| /api/import/excel | POST | Excel import |
+## API Endpoints - Tümü Çalışıyor ✅
+| Endpoint | Method | Durum |
+|----------|--------|-------|
+| /api/cameras | GET/POST/PUT/DELETE | ✅ |
+| /api/stream/start/{id} | POST | ✅ |
+| /api/stream/stop/{id} | POST | ✅ |
+| /api/stream/frame64/{id} | GET | ✅ |
+| /api/stream/status | GET | ✅ available=true |
+| /api/ocr/status | GET | ✅ OpenVINO + EasyOCR ready |
+| /api/plates | GET/POST/PUT/DELETE | ✅ |
+| /api/gates | GET/POST/PUT/DELETE | ✅ |
+| /api/sites | GET/POST/PUT/DELETE | ✅ |
+| /api/logs | GET/POST | ✅ |
+| /api/check-plate | POST | ✅ |
+| /api/export/excel | GET | ✅ |
+| /api/import/excel | POST | ✅ |
 
-## Bekleyen Görevler (P1)
-1. **ROI Çizim Arayüzü** - Kamera ayarlarında dikdörtgen çizme
-2. **Reddedilen Plaka Uyarısı** - Kırmızı kutu + ses efekti (kısmen yapıldı)
-3. **Windows BAT Testi** - Kullanıcı ortamında test
+## Test Edildi ve Çalışıyor
+- [x] Dashboard - Kamera feed, Son Hareketler, Live Ticker
+- [x] Kameralar sayfası - Ekleme, düzenleme, silme
+- [x] Plakalar sayfası - CRUD işlemleri
+- [x] Kapılar sayfası - CRUD + Açma butonu
+- [x] Siteler sayfası - Site/Blok yönetimi
+- [x] Ayarlar sayfası - Genel, LCD, Veri Yönetimi
 
-## Gelecek Görevler (P2)
-1. PaddleOCR değerlendirmesi (EasyOCR yetersiz kalırsa)
-2. server.py router'lara ayırma
-3. WebSocket ile gerçek zamanlı bildirim
+## Kullanıcı Testi Gereken
+- [ ] Windows'ta webcam ile gerçek plaka okuma
+- [ ] .bat scriptleri (install, start, stop)
+- [ ] Kapı açma HTTP komutları
 
-## Test Durumu
-- Backend: 8/8 test geçti ✅
-- Frontend: Tüm özellikler çalışıyor ✅
-- Test dosyası: /app/tests/test_plategate_api.py
+## Gelecek Görevler (P1-P2)
+1. ROI çizim arayüzü
+2. PaddleOCR değerlendirmesi
+3. server.py refaktörü (router'lara ayırma)
