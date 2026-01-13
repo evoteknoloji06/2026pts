@@ -22,12 +22,17 @@ import threading
 
 # Plate engine imports
 try:
-    from plate_engine import get_plate_engine, PlateRecognitionEngine
+    from plate_engine import get_lpr_engine, ProfessionalLPREngine
     from stream_processor import get_stream_manager, StreamManager, PlateDetection
     ENGINE_AVAILABLE = True
+    logging.info("LPR Engine and Stream Manager loaded successfully")
 except ImportError as e:
     logging.warning(f"Plate engine not available: {e}")
     ENGINE_AVAILABLE = False
+
+# Alias for backward compatibility
+def get_plate_engine():
+    return get_lpr_engine()
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
