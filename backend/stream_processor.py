@@ -198,11 +198,41 @@ class CameraStream:
         logger.info(f"[{self.camera_id}] Stopped")
     
     def get_frame(self) -> Optional[bytes]:
-        """Get current frame as JPEG"""
+        """Get current frame as JPEG with detection boxes"""
         with self.frame_lock:
             if self.frame is None:
                 return None
-            ret, buffer = cv2.imencode('.jpg', self.frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
+            
+            display_frame = self.frame.copy()
+            
+            # Draw last detection box if recent (within 2 seconds)
+            if (self.last_detection and 
+                self.last_detection_bbox and 
+                time.time() - self.last_detection_time < 2.0):
+                
+                x1, y1, x2, y2 = self.last_detection_bbox
+                # Draw green box for detection
+                cv2.rectangle(display_frame, (x1, y1), (x2, y2), (0, 255, 0), 3)
+                
+                # Draw plate text background
+                text = self.last_detection
+                font = cv2.FONT_HERSHEY_SIMPLEX
+                font_scale = 0.8
+                thickness = 2
+                (text_w, text_h), _ = cv2.getTextSize(text, font, font_scale, thickness)
+                
+                # Background rectangle
+                cv2.rectangle(display_frame, (x1, y1 - text_h - 10), (x1 + text_w + 10, y1), (0, 255, 0), -1)
+                # Text
+                cv2.putText(display_frame, text, (x1 + 5, y1 - 5), font, font_scale, (0, 0, 0), thickness)
+            
+            # Draw ROI if set
+            if self.roi:
+                rx1, ry1, rx2, ry2 = self.roi
+                cv2.rectangle(display_frame, (rx1, ry1), (rx2, ry2), (255, 255, 0), 2)
+                cv2.putText(display_frame, "ROI", (rx1 + 5, ry1 + 20), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 0), 1)
+            
+            ret, buffer = cv2.imencode('.jpg', display_frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
             return buffer.tobytes() if ret else None
     
     def get_frame_base64(self) -> Optional[str]:
