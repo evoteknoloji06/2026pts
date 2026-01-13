@@ -1086,7 +1086,206 @@ async def check_plate(plate_number: str, camera_id: Optional[str] = None, confid
         "gate_id": gate_id
     }
 
-# Export API
+# Export API - Excel Format
+@api_router.get("/export/excel")
+async def export_all_data_excel():
+    """Export all data to Excel file"""
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill, Alignment
+    
+    conn = get_db()
+    cursor = conn.cursor()
+    
+    wb = Workbook()
+    
+    # Sites Sheet
+    ws_sites = wb.active
+    ws_sites.title = "Siteler"
+    ws_sites.append(["ID", "Site Adi", "Adres", "Aciklama", "Hosgeldiniz Mesaji", "Gule Gule Mesaji"])
+    cursor.execute("SELECT * FROM sites")
+    for row in cursor.fetchall():
+        r = row_to_dict(row)
+        ws_sites.append([r['id'], r['name'], r.get('address',''), r.get('description',''), r.get('welcome_message',''), r.get('goodbye_message','')])
+    
+    # Blocks Sheet
+    ws_blocks = wb.create_sheet("Bloklar")
+    ws_blocks.append(["ID", "Site ID", "Site Adi", "Blok Adi", "Daire Sayisi"])
+    cursor.execute("SELECT b.*, s.name as site_name FROM blocks b LEFT JOIN sites s ON b.site_id = s.id")
+    for row in cursor.fetchall():
+        r = row_to_dict(row)
+        ws_blocks.append([r['id'], r['site_id'], r.get('site_name',''), r['name'], r['apartment_count']])
+    
+    # Apartments Sheet
+    ws_apts = wb.create_sheet("Daireler")
+    ws_apts.append(["ID", "Blok ID", "Blok Adi", "Site Adi", "Daire No", "Kota"])
+    cursor.execute("""
+        SELECT a.*, b.name as block_name, s.name as site_name 
+        FROM apartments a 
+        LEFT JOIN blocks b ON a.block_id = b.id 
+        LEFT JOIN sites s ON b.site_id = s.id
+    """)
+    for row in cursor.fetchall():
+        r = row_to_dict(row)
+        ws_apts.append([r['id'], r['block_id'], r.get('block_name',''), r.get('site_name',''), r['number'], r['quota']])
+    
+    # Plates Sheet
+    ws_plates = wb.create_sheet("Plakalar")
+    ws_plates.append(["ID", "Plaka No", "Ad", "Soyad", "Daire ID", "Blok", "Site", "Durum"])
+    cursor.execute("""
+        SELECT p.*, a.number as apt_number, b.name as block_name, s.name as site_name
+        FROM plates p
+        LEFT JOIN apartments a ON p.apartment_id = a.id
+        LEFT JOIN blocks b ON a.block_id = b.id
+        LEFT JOIN sites s ON b.site_id = s.id
+    """)
+    for row in cursor.fetchall():
+        r = row_to_dict(row)
+        plate_nums = json.loads(r['plate_numbers']) if r['plate_numbers'] else []
+        ws_plates.append([
+            r['id'], 
+            ', '.join(plate_nums), 
+            r.get('owner_name',''), 
+            r.get('owner_surname',''), 
+            r.get('apartment_id',''),
+            r.get('block_name',''),
+            r.get('site_name',''),
+            r['status']
+        ])
+    
+    # Style headers
+    header_font = Font(bold=True, color="FFFFFF")
+    header_fill = PatternFill(start_color="4472C4", end_color="4472C4", fill_type="solid")
+    
+    for ws in [ws_sites, ws_blocks, ws_apts, ws_plates]:
+        for cell in ws[1]:
+            cell.font = header_font
+            cell.fill = header_fill
+            cell.alignment = Alignment(horizontal="center")
+        # Auto-width columns
+        for column in ws.columns:
+            max_length = 0
+            column_letter = column[0].column_letter
+            for cell in column:
+                try:
+                    if len(str(cell.value)) > max_length:
+                        max_length = len(str(cell.value))
+                except:
+                    pass
+            ws.column_dimensions[column_letter].width = min(max_length + 2, 50)
+    
+    conn.close()
+    
+    # Save to bytes
+    output = io.BytesIO()
+    wb.save(output)
+    output.seek(0)
+    
+    filename = f"plategate_export_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
+    return StreamingResponse(
+        iter([output.getvalue()]),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f"attachment; filename={filename}"}
+    )
+
+@api_router.post("/import/excel")
+async def import_excel_data(file: UploadFile = File(...)):
+    """Import data from Excel file"""
+    from openpyxl import load_workbook
+    
+    content = await file.read()
+    wb = load_workbook(io.BytesIO(content))
+    
+    conn = get_db()
+    cursor = conn.cursor()
+    now = get_current_time()
+    
+    results = {"sites": 0, "blocks": 0, "apartments": 0, "plates": 0, "errors": []}
+    
+    # Import Sites
+    if "Siteler" in wb.sheetnames:
+        ws = wb["Siteler"]
+        for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
+            if not row[1]:  # Skip empty rows
+                continue
+            try:
+                site_id = row[0] if row[0] else str(uuid.uuid4())
+                cursor.execute(
+                    """INSERT OR REPLACE INTO sites (id, name, address, description, welcome_message, goodbye_message, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (site_id, row[1], row[2] or '', row[3] or '', row[4] or 'Hosgeldiniz', row[5] or 'Gule Gule', now, now)
+                )
+                results["sites"] += 1
+            except Exception as e:
+                results["errors"].append(f"Siteler satir {row_idx}: {str(e)}")
+    
+    # Import Blocks
+    if "Bloklar" in wb.sheetnames:
+        ws = wb["Bloklar"]
+        for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
+            if not row[3]:  # Skip if no block name
+                continue
+            try:
+                block_id = row[0] if row[0] else str(uuid.uuid4())
+                site_id = row[1]
+                if not site_id:
+                    continue
+                cursor.execute(
+                    """INSERT OR REPLACE INTO blocks (id, site_id, name, apartment_count, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?)""",
+                    (block_id, site_id, row[3], row[4] or 0, now, now)
+                )
+                results["blocks"] += 1
+            except Exception as e:
+                results["errors"].append(f"Bloklar satir {row_idx}: {str(e)}")
+    
+    # Import Apartments
+    if "Daireler" in wb.sheetnames:
+        ws = wb["Daireler"]
+        for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
+            if not row[4]:  # Skip if no apartment number
+                continue
+            try:
+                apt_id = row[0] if row[0] else str(uuid.uuid4())
+                block_id = row[1]
+                if not block_id:
+                    continue
+                cursor.execute(
+                    """INSERT OR REPLACE INTO apartments (id, block_id, number, quota, current_inside, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, 0, ?, ?)""",
+                    (apt_id, block_id, str(row[4]), row[5] or 4, now, now)
+                )
+                results["apartments"] += 1
+            except Exception as e:
+                results["errors"].append(f"Daireler satir {row_idx}: {str(e)}")
+    
+    # Import Plates
+    if "Plakalar" in wb.sheetnames:
+        ws = wb["Plakalar"]
+        for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
+            if not row[1]:  # Skip if no plate number
+                continue
+            try:
+                plate_id = row[0] if row[0] else str(uuid.uuid4())
+                plate_nums = [p.strip().upper().replace(" ", "").replace("-", "") for p in str(row[1]).split(",")]
+                cursor.execute(
+                    """INSERT OR REPLACE INTO plates (id, plate_numbers, owner_name, owner_surname, apartment_id, status, is_active, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)""",
+                    (plate_id, json.dumps(plate_nums), row[2] or '', row[3] or '', row[4] or None, row[7] or 'allowed', now, now)
+                )
+                results["plates"] += 1
+            except Exception as e:
+                results["errors"].append(f"Plakalar satir {row_idx}: {str(e)}")
+    
+    conn.commit()
+    conn.close()
+    
+    return {
+        "success": True,
+        "message": f"Import tamamlandi: {results['sites']} site, {results['blocks']} blok, {results['apartments']} daire, {results['plates']} plaka",
+        "details": results
+    }
+
+# Legacy CSV export (keep for backward compatibility)
 @api_router.get("/export/all")
 async def export_all_data():
     conn = get_db()
