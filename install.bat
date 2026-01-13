@@ -7,8 +7,18 @@ color 0A
 echo.
 echo  ========================================
 echo     PlateGate LPR System Kurulum
-echo     Versiyon 2.2 - OpenVINO + EasyOCR
+echo     Versiyon 2.3 - OpenVINO + EasyOCR
 echo  ========================================
+echo.
+
+:: Get script directory
+set "ROOT_DIR=%~dp0"
+set "ROOT_DIR=%ROOT_DIR:~0,-1%"
+set "BACKEND_DIR=%ROOT_DIR%\backend"
+set "FRONTEND_DIR=%ROOT_DIR%\frontend"
+set "VENV_DIR=%BACKEND_DIR%\venv"
+
+echo  Kurulum dizini: %ROOT_DIR%
 echo.
 
 :: Check admin rights
@@ -17,15 +27,21 @@ if %errorLevel% neq 0 (
     echo  [HATA] Yonetici olarak calistirin!
     echo  Sag tiklayin ve "Yonetici olarak calistir" secin.
     pause
-    goto :end
+    exit /b 1
 )
 
-:: Set paths
-set "INSTALL_DIR=%~dp0"
-set "BACKEND_DIR=%INSTALL_DIR%backend"
-set "FRONTEND_DIR=%INSTALL_DIR%frontend"
-set "VENV_DIR=%BACKEND_DIR%\venv"
-set "MODELS_DIR=%BACKEND_DIR%\models"
+:: Check directories exist
+if not exist "%BACKEND_DIR%" (
+    echo  [HATA] backend klasoru bulunamadi: %BACKEND_DIR%
+    pause
+    exit /b 1
+)
+
+if not exist "%FRONTEND_DIR%" (
+    echo  [HATA] frontend klasoru bulunamadi: %FRONTEND_DIR%
+    pause
+    exit /b 1
+)
 
 call :show_progress 0 "Baslatiliyor..."
 
@@ -44,7 +60,7 @@ if %errorLevel% neq 0 (
     if not exist "%TEMP%\python_installer.exe" (
         echo  [HATA] Python indirilemedi. Internet baglantinizi kontrol edin.
         pause
-        goto :end
+        exit /b 1
     )
     
     echo  Python kuruluyor...
@@ -69,13 +85,21 @@ cd /d "%BACKEND_DIR%"
 if exist "%VENV_DIR%" (
     echo  [BILGI] Mevcut sanal ortam siliniyor...
     rmdir /s /q "%VENV_DIR%" 2>nul
+    timeout /t 2 /nobreak >nul
 )
 
+echo  Sanal ortam olusturuluyor: %VENV_DIR%
 python -m venv "%VENV_DIR%"
 if %errorLevel% neq 0 (
     echo  [HATA] Sanal ortam olusturulamadi!
     pause
-    goto :end
+    exit /b 1
+)
+
+if not exist "%VENV_DIR%\Scripts\activate.bat" (
+    echo  [HATA] Sanal ortam olusturulamadi - activate.bat bulunamadi!
+    pause
+    exit /b 1
 )
 
 call "%VENV_DIR%\Scripts\activate.bat"
@@ -97,6 +121,9 @@ echo  ----------------------------------------
 call :show_progress 35 "Temel paketler kuruluyor..."
 
 pip install --quiet fastapi uvicorn python-dotenv pydantic psutil httpx aiosqlite python-multipart 2>nul
+if %errorLevel% neq 0 (
+    echo  [UYARI] Bazi paketler kurulamadi, devam ediliyor...
+)
 call :show_progress 40 "FastAPI kuruldu"
 
 pip install --quiet opencv-python-headless numpy pillow 2>nul
@@ -138,7 +165,7 @@ if %errorLevel% neq 0 (
     if not exist "%TEMP%\node_installer.msi" (
         echo  [HATA] Node.js indirilemedi.
         pause
-        goto :end
+        exit /b 1
     )
     
     msiexec /i "%TEMP%\node_installer.msi" /quiet /norestart
@@ -183,7 +210,7 @@ call :show_progress 100 "Kurulum tamamlandi"
 
 echo.
 echo  ========================================
-echo     KURULUM TAMAMLANDI
+echo     KURULUM BASARIYLA TAMAMLANDI!
 echo  ========================================
 echo.
 echo  Sistemi baslatmak icin: start.bat
@@ -194,8 +221,10 @@ echo  Frontend URL: http://localhost:3000
 echo  LCD Display: http://localhost:3000/lcd
 echo.
 echo  ========================================
-pause
-goto :end
+echo.
+echo  Cikmak icin bir tusa basin...
+pause >nul
+exit /b 0
 
 :show_progress
 set "PERCENT=%~1"
@@ -206,6 +235,3 @@ for /L %%i in (1,1,%BARS%) do set "BAR=!BAR!#"
 for /L %%i in (!BARS!,1,19) do set "BAR=!BAR! "
 echo  [!BAR!] %PERCENT%%% - %MSG%
 goto :eof
-
-:end
-endlocal
