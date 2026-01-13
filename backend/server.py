@@ -1316,7 +1316,7 @@ async def root():
     return {
         "message": "PlateGate API v2.0", 
         "status": "running",
-        "ocr_available": OCR_AVAILABLE
+        "engine_available": ENGINE_AVAILABLE
     }
 
 # Include router
