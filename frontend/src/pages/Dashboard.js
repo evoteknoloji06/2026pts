@@ -296,18 +296,6 @@ export default function Dashboard() {
               )}
             </div>
 
-            {/* Manual Gate Open Button */}
-            <div className="mt-4 pt-4 border-t border-zinc-800">
-              <Button
-                onClick={() => setGateDialogOpen(true)}
-                className="w-full bg-amber-600 hover:bg-amber-500"
-                data-testid="manual-gate-btn"
-              >
-                <DoorOpen size={18} className="mr-2" />
-                Manuel Kapi Ac (Acil Durum)
-              </Button>
-            </div>
-
             {/* Detected Plate Display */}
             {showPlateAnimation && detectedPlate && (
               <div className={`mt-4 p-4 rounded-xl border-2 transition-all duration-300 ${getStatusColor(detectedPlate.status)}`}>
