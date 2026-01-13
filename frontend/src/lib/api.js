@@ -99,7 +99,15 @@ export const checkPlateApi = {
 
 // Export/Import API
 export const dataApi = {
+  exportExcel: () => api.get('/export/excel', { responseType: 'blob' }),
   exportAll: () => api.get('/export/all', { responseType: 'blob' }),
+  importExcel: (file) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return api.post('/import/excel', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    });
+  },
   importPlates: (file) => {
     const formData = new FormData();
     formData.append('file', file);
