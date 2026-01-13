@@ -375,52 +375,56 @@ export default function Settings() {
               </div>
               <div>
                 <h3 className="font-semibold text-white">Veri Yonetimi</h3>
-                <p className="text-xs text-zinc-500">Excel/CSV ile toplu veri islemleri</p>
+                <p className="text-xs text-zinc-500">Excel ile toplu veri islemleri</p>
               </div>
             </div>
             
             <div className="space-y-6">
               {/* Export Section */}
               <div className="p-4 bg-zinc-800/50 rounded-lg">
-                <h4 className="text-sm font-medium text-white mb-2">Veri Disa Aktar</h4>
+                <h4 className="text-sm font-medium text-white mb-2">Veri Disa Aktar (Excel)</h4>
                 <p className="text-xs text-zinc-500 mb-3">
-                  Tum site, blok, daire ve plaka verilerini CSV formatinda indirin.
+                  Tum site, blok, daire ve plaka verilerini Excel formatinda indirin. 
+                  4 sayfa icerir: Siteler, Bloklar, Daireler, Plakalar.
                 </p>
                 <Button onClick={handleExport} variant="outline" className="border-zinc-700" data-testid="export-btn">
                   <Download size={16} className="mr-2" />
-                  Tum Verileri Indir (CSV)
+                  Excel Indir (.xlsx)
                 </Button>
               </div>
               
               {/* Import Section */}
               <div className="p-4 bg-zinc-800/50 rounded-lg">
-                <h4 className="text-sm font-medium text-white mb-2">Plaka Yukle</h4>
+                <h4 className="text-sm font-medium text-white mb-2">Veri Yukle (Excel)</h4>
                 <p className="text-xs text-zinc-500 mb-3">
-                  CSV dosyasindan toplu plaka yukleyin. Format: plate_number, owner_name, owner_surname, apartment_id, status
+                  Excel dosyasindan toplu veri yukleyin. Dosyanizda Siteler, Bloklar, Daireler, Plakalar 
+                  sayfalarini olusturabilirsiniz.
                 </p>
                 <div className="relative inline-block">
                   <input
                     type="file"
-                    accept=".csv"
+                    accept=".xlsx,.xls"
                     onChange={handleImport}
                     className="absolute inset-0 opacity-0 cursor-pointer"
                     data-testid="import-input"
                   />
                   <Button variant="outline" className="border-zinc-700">
                     <Upload size={16} className="mr-2" />
-                    Plaka Yukle (CSV)
+                    Excel Yukle (.xlsx)
                   </Button>
                 </div>
               </div>
               
-              {/* CSV Format Info */}
+              {/* Excel Format Info */}
               <div className="p-4 bg-blue-500/10 border border-blue-500/20 rounded-lg">
-                <h4 className="text-sm font-medium text-blue-400 mb-2">CSV Format Bilgisi</h4>
-                <p className="text-xs text-zinc-400 font-mono">
-                  plate_number,owner_name,owner_surname,apartment_id,status<br/>
-                  34ABC123,Ahmet,Yilmaz,apt-uuid,allowed<br/>
-                  06XY456,Mehmet,Demir,apt-uuid,guest
-                </p>
+                <h4 className="text-sm font-medium text-blue-400 mb-2">Excel Format Bilgisi</h4>
+                <div className="text-xs text-zinc-400 space-y-2">
+                  <p><strong>Siteler sayfasi:</strong> ID, Site Adi, Adres, Aciklama, Hosgeldiniz Mesaji, Gule Gule Mesaji</p>
+                  <p><strong>Bloklar sayfasi:</strong> ID, Site ID, Site Adi, Blok Adi, Daire Sayisi</p>
+                  <p><strong>Daireler sayfasi:</strong> ID, Blok ID, Blok Adi, Site Adi, Daire No, Kota</p>
+                  <p><strong>Plakalar sayfasi:</strong> ID, Plaka No, Ad, Soyad, Daire ID, Blok, Site, Durum</p>
+                  <p className="mt-2 text-zinc-500">Not: ID alanlari bos birakilirsa otomatik olusturulur.</p>
+                </div>
               </div>
             </div>
           </div>
