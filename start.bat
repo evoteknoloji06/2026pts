@@ -58,9 +58,15 @@ cd /d "%FRONTEND_DIR%"
 :: Check if node_modules exists
 if not exist "%FRONTEND_DIR%\node_modules" (
     echo  [UYARI] node_modules bulunamadi, npm install yapiliyor...
-    call npm install --legacy-peer-deps
+    call npm install --legacy-peer-deps --force
+    if %errorLevel% neq 0 (
+        echo  [HATA] npm install basarisiz!
+        pause
+        exit /b 1
+    )
 )
 
+echo  Frontend baslatiliyor...
 start "PlateGate Frontend" cmd /k "set BROWSER=none && npm start"
 
 echo.
