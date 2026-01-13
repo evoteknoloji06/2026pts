@@ -246,13 +246,13 @@ export default function Dashboard() {
   };
 
   const todayLogs = logs.filter(log => {
-    const logDate = new Date(log.timestamp);
+    const logDate = new Date(log.created_at);
     const today = new Date();
     return logDate.toDateString() === today.toDateString();
   });
 
   return (
-    <div className="p-4 md:p-5 max-w-[1800px] mx-auto pb-16" data-testid="dashboard">
+    <div className="p-4 md:p-5 max-w-[1800px] mx-auto pb-20" data-testid="dashboard">
       {/* Denied Plate Alert */}
       {deniedAlert && (
         <div className="fixed top-4 right-4 z-50 animate-pulse">
@@ -265,7 +265,7 @@ export default function Dashboard() {
                   {deniedAlert.plate_number}
                 </p>
                 <p className="text-red-200 text-xs mt-2">
-                  {new Date(deniedAlert.timestamp).toLocaleString('tr-TR')}
+                  {deniedAlert.created_at ? new Date(deniedAlert.created_at).toLocaleString('tr-TR') : '-'}
                 </p>
               </div>
               <button onClick={() => setDeniedAlert(null)} className="text-red-200 hover:text-white">
