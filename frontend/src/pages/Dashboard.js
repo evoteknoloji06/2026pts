@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef, createContext, useContext } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { camerasApi, gatesApi, logsApi, systemApi, streamApi } from '../lib/api';
 import { toast } from 'sonner';
 import CameraFeed from '../components/CameraFeed';
