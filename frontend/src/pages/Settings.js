@@ -255,7 +255,7 @@ export default function Settings() {
                 </div>
                 <div className="flex items-center justify-between py-2 border-b border-zinc-800">
                   <span className="text-zinc-500">OCR Motoru</span>
-                  <span className="text-emerald-400 font-mono">OpenVINO + PaddleOCR</span>
+                  <span className="text-emerald-400 font-mono">OpenVINO + EasyOCR</span>
                 </div>
                 <div className="flex items-center justify-between py-2 border-b border-zinc-800">
                   <span className="text-zinc-500">Veritabani</span>
@@ -284,7 +284,7 @@ export default function Settings() {
               </div>
               <p className="text-sm text-zinc-400 leading-relaxed">
                 PlateGate, Turkiye plakalari icin optimize edilmis ticari seviye bir plaka tanima sistemidir.
-                OpenVINO + PaddleOCR tabanli OCR motoru ile yuksek dogruluk ve hiz sunar. 
+                OpenVINO + EasyOCR tabanli OCR motoru ile yuksek dogruluk ve hiz sunar. 
                 CPU ve GPU modlarinda calisabilir. RTSP ve webcam destegi ile 1-4 kamera yonetilebilir.
               </p>
               <div className="mt-4 pt-4 border-t border-zinc-800">
