@@ -1,4 +1,4 @@
-# PlateGate LPR System v2.0 - PRD
+# PlateGate LPR System v2.2 - PRD
 
 ## Proje Ozeti
 Ticari seviyede plaka tanima sistemi (License Plate Recognition - LPR). Turkiye plakalari icin optimize edilmis, 1-4 kamera destegi, kapi kontrolu, kota sistemi ve raporlama ozellikleri.
@@ -25,8 +25,26 @@ Ticari seviyede plaka tanima sistemi (License Plate Recognition - LPR). Turkiye 
 ### Ayarlar Sayfasi Yeniden Tasarimi
 - [x] Sekmeli yapi: Genel, LCD Ekran, Veri Yonetimi
 - [x] LCD mesajlari artik "Kaydet" butonu ile kaydediliyor (her tusta degil)
-- [x] "Kaydedilmemis degisiklikler var" uyarisi
 - [x] OCR motoru bilgisi guncellendi: OpenVINO + EasyOCR
+
+### Excel Import/Export
+- [x] Excel formatinda tum verileri indirme (.xlsx)
+- [x] 4 sayfa: Siteler, Bloklar, Daireler, Plakalar
+- [x] Excel'den toplu veri yukleme
+- [x] Otomatik ID olusturma
+
+### Dashboard Kamera Bazli Kapi Kontrolu
+- [x] Her kameranin altinda atanmis kapinin acma butonu
+- [x] Kamera-Kapi eslestirmesi (gate_id)
+- [x] GIRIS/CIKIS etiketi kamera uzerinde
+
+### BAT Kurulum Dosyalari (Ana Dizin)
+- [x] install.bat - Ilerleme gostergeli tam kurulum
+- [x] start.bat - Servisleri baslatma
+- [x] stop.bat - Servisleri durdurma
+- [x] uninstall.bat - Kaldirim
+- [x] Pip otomatik upgrade
+- [x] Hata yonetimi ve temiz kurulum
 
 ### Stream Manager
 - [x] CameraStream sinifi - Thread-safe frame capture
@@ -34,33 +52,27 @@ Ticari seviyede plaka tanima sistemi (License Plate Recognition - LPR). Turkiye 
 - [x] Webcam destegi (kamera ID)
 - [x] Otomatik yeniden baglanti
 - [x] Plaka tespiti callback sistemi
-- [x] /api/stream/start/{camera_id} - Stream baslatma
-- [x] /api/stream/stop/{camera_id} - Stream durdurma
-- [x] /api/stream/frame/{camera_id} - JPEG frame alma
-- [x] /api/stream/frame64/{camera_id} - Base64 frame alma
-- [x] /api/stream/status - Tum stream durumlari
-
-### Windows BAT Kurulum Dosyalari
-- [x] install.bat - Tam kurulum (Python, Node.js, bagimliliklar)
-- [x] start.bat - Servisleri baslatma
-- [x] stop.bat - Servisleri durdurma
-- [x] uninstall.bat - Kaldirim
 
 ## Dosya Yapisi
 ```
-/app/backend/
-  server.py          - Ana API
-  plate_engine.py    - OpenVINO + EasyOCR entegrasyonu
-  stream_processor.py - Video stream yonetimi
-  models/            - OpenVINO model dosyalari
-    license_plate_detector.xml
-    license_plate_detector.bin
-    metadata.yaml
-  install.bat        - Windows kurulum
-  start.bat          - Servisleri baslat
-  stop.bat           - Servisleri durdur
-  uninstall.bat      - Kaldir
-  plategate.db       - SQLite veritabani
+/app/
+  install.bat           - Windows kurulum (ilerleme gostergeli)
+  start.bat             - Servisleri baslat
+  stop.bat              - Servisleri durdur
+  uninstall.bat         - Kaldir
+  backend/
+    server.py           - Ana API
+    plate_engine.py     - OpenVINO + EasyOCR entegrasyonu
+    stream_processor.py - Video stream yonetimi
+    requirements.txt    - Python bagimliliklari
+    models/             - OpenVINO model dosyalari
+      license_plate_detector.xml
+      license_plate_detector.bin
+      metadata.yaml
+    plategate.db        - SQLite veritabani
+  frontend/
+    src/pages/          - React sayfalari
+    src/components/     - React bilesenler
 ```
 
 ## API Endpoints
@@ -69,15 +81,12 @@ Ticari seviyede plaka tanima sistemi (License Plate Recognition - LPR). Turkiye 
 - /api/stream/start/{camera_id} - POST, stream baslat
 - /api/stream/stop/{camera_id} - POST, stream durdur
 - /api/stream/frame/{camera_id} - GET, JPEG frame
-- /api/stream/frame64/{camera_id} - GET, Base64 frame
-- /api/stream/status - GET, tum stream durumlari
+- /api/export/excel - GET, Excel export
+- /api/import/excel - POST, Excel import
 - /api/settings - GET/PUT ayarlar
-- /api/export/all - GET, CSV export
-- /api/import/plates - POST, CSV import
 
 ## Sonraki Adimlar (P2)
-1. Excel import mantigi (toplu site/blok/daire aktarimi)
-2. Canli stream goruntusu frontend'e entegrasyonu
-3. WebSocket ile gercek zamanli plaka bildirimi
-4. Otomatik kapi tetikleme akisi testi
-5. BAT dosyalarinin son testi (Windows ortaminda)
+1. Webcam ile canli plaka tespiti testi
+2. WebSocket ile gercek zamanli plaka bildirimi
+3. Otomatik kapi tetikleme akisi testi
+4. BAT dosyalarinin Windows ortaminda son testi
