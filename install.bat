@@ -185,16 +185,22 @@ call :show_progress 85 "Frontend kuruluyor..."
 
 cd /d "%FRONTEND_DIR%"
 if exist "package.json" (
-    :: Delete old node_modules if exists
+    :: Delete old node_modules if exists for clean install
     if exist "node_modules" (
         echo  Eski node_modules siliniyor...
         rmdir /s /q "node_modules" 2>nul
+        timeout /t 2 /nobreak >nul
     )
-    :: Use npm with legacy-peer-deps
-    call npm install --legacy-peer-deps --silent 2>nul
-    if %errorLevel% neq 0 (
-        echo  [UYARI] npm install hatasi, tekrar deneniyor...
-        call npm install --legacy-peer-deps --force 2>nul
+    if exist "package-lock.json" del /f "package-lock.json" 2>nul
+    
+    :: Check if yarn is available, otherwise use npm
+    where yarn >nul 2>&1
+    if %errorLevel% equ 0 (
+        echo  Yarn ile kuruluyor...
+        call yarn install 2>nul
+    ) else (
+        echo  NPM ile kuruluyor...
+        call npm install --legacy-peer-deps 2>nul
     )
     echo  [OK] Frontend bagimliliklari kuruldu
 ) else (
