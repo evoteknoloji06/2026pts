@@ -81,6 +81,7 @@ export const settingsApi = {
   getAll: () => api.get('/settings'),
   update: (key, value) => api.put(`/settings/${key}`, null, { params: { value } }),
   updateAll: (settings) => api.put('/settings', settings),
+  updateBulk: (settings) => api.put('/settings', settings),
 };
 
 // Check Plate API
