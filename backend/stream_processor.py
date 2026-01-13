@@ -143,6 +143,7 @@ class CameraStream:
                             # New detection
                             self.last_detection = plate
                             self.last_detection_time = current_time
+                            self.last_detection_bbox = result.get('bbox')  # Store bbox for drawing
                             
                             # Create frame thumbnail
                             frame_b64 = None
