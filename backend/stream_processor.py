@@ -313,7 +313,9 @@ class StreamManager:
     
     def add_camera(self, camera_id: str, stream_url: str = None, 
                    stream_type: str = 'rtsp', webcam_id: str = '0',
-                   username: str = None, password: str = None) -> bool:
+                   username: str = None, password: str = None,
+                   detection_interval: int = 15, detection_cooldown: float = 2.0,
+                   roi: Optional[List[int]] = None) -> bool:
         """Add a camera stream"""
         with self._lock:
             if camera_id in self.streams:
