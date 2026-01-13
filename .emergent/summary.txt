@@ -3,179 +3,448 @@ The user wants a commercial-grade License Plate Recognition (LPR) system for Tur
 
 **PRODUCT REQUIREMENTS:**
 -   **Core Functionality:** A complete LPR system with management for cameras, plates, sites, and gates.
--   **Camera Management:** Support for 1 to 4 cameras. Ability to add, delete, and edit cameras. Options for both RTSP streams (with credentials) and local webcams. Cameras should be assignable to specific gates and designated as either entry or exit.
--   **Plate Management:** Add, delete, and edit plates. Associate plates with a site/block/apartment hierarchy. Support for multiple plates per apartment resident.
--   **Gate Control:** Control gates via an ethernet module using IP address and commands (e.g., ). Gate closing command should be optional and toggled by a switch.
--   **Site Management:** A hierarchical structure: Site -> Block -> Apartment. When adding a block, specify the number of apartments.
--   **Performance:** High accuracy, very high recognition speed, and optimized for both CPU and GPU. If GPU is present, it should be used; otherwise, it should run in an optimized CPU mode.
--   **OCR Engine:** Initially requested a robust system, later specified a switch from EasyOCR to **OpenVINO** (for plate detection) and **PaddleOCR** (for character recognition). The user states they have the model files: , , .
+-   **Professional LPR Pipeline:**
+    -   OpenVINO for plate detection (bounding box).
+    -   OCR (EasyOCR) must run *only* on the cropped bounding box from OpenVINO, not the full frame.
+    -   **Stability & Performance:** OCR should only trigger after a plate is stable for 2-3 frames (IoU ≥ 60%), with a 400ms throttle between reads. The final result should be decided by a majority vote from a 3-reading buffer. A 10-15 second cooldown for the same plate is required to prevent duplicate events.
+-   **Camera Management:** Support for RTSP/webcam, assignable to gates. A user-drawable Region of Interest (ROI) is required for each camera to focus detection.
+-   **Plate Management:** A hierarchical system (Site -> Block -> Apartment) with support for multiple plates per apartment. Excel import/export for bulk management.
 -   **User Interface:**
-    -   A central dashboard showing live camera feeds, a last movements log, system resource usage (CPU), and the most recently read plate with an animation.
-    -   A Manual Gate Open button on the dashboard for emergencies.
-    -   Logs should be detailed, including images, name, apartment number, and status (allowed: green, guest: yellow, denied: red).
-    -   **Settings Page:** Must have tabs for different sections:
-        -   **Data Management:** Excel import/export for all data (sites, blocks, plates, names) to allow bulk editing.
-        -   **LCD:** A settings area for the external LCD display message, with a proper save button to avoid saving on every key press.
-        -   **General:** Language selection and a vehicle quota system.
-    -   **Quota System:** Ability to enable/disable a parking quota. If active, a resident with a 4-car limit cannot enter with their 4th car if 3 are already inside. Entry is only permitted once another car leaves.
-    -   **LCD Display Page:** A separate, full-screen page () to show entering/exiting vehicles with plate image, status, and a customizable welcome message.
--   **Deployment:** The system should run on Windows and be installable and operable via  files (install, start, stop, uninstall). The installation script should show a progress indicator. No Turkish characters in script filenames.
--   **Code Quality:** Modular, clean, high-performance code with a separate OCR worker to prevent system slowdown.
+    -   **Dashboard:** A modern, responsive dashboard with a collapsible side menu. It must show live camera feeds with detection bounding boxes (yellow for detected, green for confirmed). A live ticker at the bottom should show a scrolling log of recent plate reads. The Last Movements log must be clickable to show a detailed modal view. A special alert (red box + sound) for denied plates is required.
+    -   **Settings Page:** Tabbed interface for Data Management (Excel), LCD settings, and General settings (quota, language).
+-   **Deployment:** The system must be deployable on Windows via a set of robust  scripts (, , , ) located in the root directory.
 
 **User's preferred language**: Turkish
 
 **what currently exists?**
-A full-stack application PlateGate has been developed with a FastAPI backend and a React frontend.
--   **Backend:** Uses SQLite for the database. It includes CRUD APIs for sites (with blocks/apartments), gates, cameras, and plates. It also has logging, a quota system, and Excel import/export stubs.
--   **Frontend:** A comprehensive UI with pages for a dashboard, site/gate/camera/plate management, logs, and settings. A dedicated  page for public display is also present.
--   **OCR Engine:** The initial EasyOCR implementation was built but is now being replaced with OpenVINO and PaddleOCR as per the user's latest request. The new library dependencies have been installed, and placeholder files for the new engine have been created.
+A full-stack application with a FastAPI backend and a React frontend.
+-   **Backend:** Uses SQLite. The OCR engine has been partially refactored to use OpenVINO for detection and EasyOCR for recognition. The backend code is currently being modified to implement the user's required professional LPR pipeline (throttling, voting, cooldown). APIs for sites, gates, cameras, plates, and Excel import/export are in place.
+-   **Frontend:** The UI was significantly redesigned. It now features a collapsible side navigation menu and a modern dashboard layout with placeholders for camera feeds and a live ticker. The dependency management was switched from npm <command>
+
+Usage:
+
+npm install        install all the dependencies in your project
+npm install <foo>  add the <foo> dependency to your project
+npm test           run this project's tests
+npm run <foo>      run the script named <foo>
+npm <command> -h   quick help on <command>
+npm -l             display usage info for all commands
+npm help <term>    search for help on <term>
+npm help npm       more involved overview
+
+All commands:
+
+    access, adduser, audit, bugs, cache, ci, completion,
+    config, dedupe, deprecate, diff, dist-tag, docs, doctor,
+    edit, exec, explain, explore, find-dupes, fund, get, help,
+    help-search, hook, init, install, install-ci-test,
+    install-test, link, ll, login, logout, ls, org, outdated,
+    owner, pack, ping, pkg, prefix, profile, prune, publish,
+    query, rebuild, repo, restart, root, run-script, sbom,
+    search, set, shrinkwrap, star, stars, start, stop, team,
+    test, token, uninstall, unpublish, unstar, update, version,
+    view, whoami
+
+Specify configs in the ini-formatted file:
+    /root/.npmrc
+or on the command line via: npm <command> --key=value
+
+More configuration info: npm help config
+Configuration fields: npm help 7 config
+
+npm@10.8.2 /usr/lib/node_modules/npm to yarn install v1.22.22
+[1/4] Resolving packages...
+[2/4] Fetching packages...
+[3/4] Linking dependencies...
+[4/4] Building fresh packages...
+success Saved lockfile.
+Done in 0.03s. to resolve critical build issues, and all path aliases () were replaced with relative paths.
+-   **Deployment:**  scripts (, , , ) exist in the root directory. They have been a recurring source of problems but were recently fixed to use yarn install v1.22.22
+[1/4] Resolving packages...
+success Already up-to-date.
+Done in 0.03s. and correct pathing.
 
 **Last working item**:
--   Last item agent was working: The agent was replacing the existing EasyOCR engine with a new one based on OpenVINO for detection and PaddleOCR for recognition. It installed the necessary Python libraries (, , ) and created the initial files for the new engine (, ). The immediate next step is to integrate these new modules into the main  file.
+-   Last item agent was working: The agent was performing a major refactor of the backend LPR logic to meet the user's new professional-grade architectural requirements. It modified  and  to add logic for plate stability checks (IoU tracking), OCR throttling, multi-frame voting, and cooldowns. The immediate task was to integrate this new stateful processing into the main camera stream loop.
 -   Status: IN PROGRESS
 -   Agent Testing Done: N
--   Which testing method agent to use? backend testing agent
+-   Which testing method agent to use? both
 -   User Testing Done: N
 
 **All Pending/In progress Issue list**:
--   Issue 1: The LCD settings message input field saves on every keystroke, making it impossible to type a full message.
+-   Issue 1: Frontend Dependency Fragility
+    -   Priority: P1
+-   Issue 2: Bat Script Reliability
     -   Priority: P1
 
 Issues Detail:
 -   Issue 1:
-    -   Attempted fixes: None. The agent created the page but hasn't fixed this usability bug.
+    -   Attempted fixes: The agent migrated from npm <command>
+
+Usage:
+
+npm install        install all the dependencies in your project
+npm install <foo>  add the <foo> dependency to your project
+npm test           run this project's tests
+npm run <foo>      run the script named <foo>
+npm <command> -h   quick help on <command>
+npm -l             display usage info for all commands
+npm help <term>    search for help on <term>
+npm help npm       more involved overview
+
+All commands:
+
+    access, adduser, audit, bugs, cache, ci, completion,
+    config, dedupe, deprecate, diff, dist-tag, docs, doctor,
+    edit, exec, explain, explore, find-dupes, fund, get, help,
+    help-search, hook, init, install, install-ci-test,
+    install-test, link, ll, login, logout, ls, org, outdated,
+    owner, pack, ping, pkg, prefix, profile, prune, publish,
+    query, rebuild, repo, restart, root, run-script, sbom,
+    search, set, shrinkwrap, star, stars, start, stop, team,
+    test, token, uninstall, unpublish, unstar, update, version,
+    view, whoami
+
+Specify configs in the ini-formatted file:
+    /root/.npmrc
+or on the command line via: npm <command> --key=value
+
+More configuration info: npm help config
+Configuration fields: npm help 7 config
+
+npm@10.8.2 /usr/lib/node_modules/npm+ to yarn install v1.22.22
+[1/4] Resolving packages...
+success Already up-to-date.
+Done in 0.02s.+ to solve blocking dependency conflicts. This required a painful manual refactor of all path aliases () to relative paths. The build process is now working but is fragile.
     -   Next debug checklist:
-        1.  Navigate to .
-        2.  Locate the input field for the LCD message.
-        3.  Change the  event handler to update local component state instead of calling the API directly.
-        4.  Use the Save button's  event to trigger the API call to save the message.
-    -   Why fix this issue and what will be achieved with the fix? This is a critical usability bug reported by the user that prevents them from properly configuring the LCD display message.
-    -   Status: NOT STARTED
-    -   Is recurring issue? N
+        1.  Avoid changing the package manager (stick to yarn install v1.22.22
+[1/4] Resolving packages...
+success Already up-to-date.
+Done in 0.09s.).
+        2.  If new dependencies are added, test the build thoroughly.
+        3.  Consider re-introducing a build tool like  or  in the future to properly handle path aliases and modernize the build process, but only as a planned refactoring task.
+    -   Why fix this issue and what will be achieved with the fix? The frontend build process has been the source of multiple failures and significant user frustration. A stable build is critical for any further UI development.
+    -   Status: RESOLVED (for now, but high risk of recurrence)
+    -   Is recurring issue? Y
     -   Should Test frontend/backend/both after fix? frontend
-    -   Blocked on other issue: No.
+    -   Blocked on other issue: No
+-   Issue 2:
+    -   Attempted fixes: The agent moved the scripts to the root directory and rewrote them multiple times to fix path issues,  activation problems, and frontend build commands (switching from npm <command>
+
+Usage:
+
+npm install        install all the dependencies in your project
+npm install <foo>  add the <foo> dependency to your project
+npm test           run this project's tests
+npm run <foo>      run the script named <foo>
+npm <command> -h   quick help on <command>
+npm -l             display usage info for all commands
+npm help <term>    search for help on <term>
+npm help npm       more involved overview
+
+All commands:
+
+    access, adduser, audit, bugs, cache, ci, completion,
+    config, dedupe, deprecate, diff, dist-tag, docs, doctor,
+    edit, exec, explain, explore, find-dupes, fund, get, help,
+    help-search, hook, init, install, install-ci-test,
+    install-test, link, ll, login, logout, ls, org, outdated,
+    owner, pack, ping, pkg, prefix, profile, prune, publish,
+    query, rebuild, repo, restart, root, run-script, sbom,
+    search, set, shrinkwrap, star, stars, start, stop, team,
+    test, token, uninstall, unpublish, unstar, update, version,
+    view, whoami
+
+Specify configs in the ini-formatted file:
+    /root/.npmrc
+or on the command line via: npm <command> --key=value
+
+More configuration info: npm help config
+Configuration fields: npm help 7 config
+
+npm@10.8.2 /usr/lib/node_modules/npm to yarn install v1.22.22
+[1/4] Resolving packages...
+success Already up-to-date.
+Done in 0.06s.).
+    -   Next debug checklist:
+        1.  The scripts now use  to be location-independent.
+        2.   and  now correctly use yarn install v1.22.22
+[1/4] Resolving packages...
+success Already up-to-date.
+Done in 0.07s. for frontend steps.
+        3.  The user needs to test these latest scripts in their Windows environment.
+    -   Why fix this issue and what will be achieved with the fix? The user cannot run or test the application without working installation and startup scripts. This is a critical blocker for user acceptance.
+    -   Status: USER VERIFICATION PENDING
+    -   Is recurring issue? Y
+    -   Should Test frontend/backend/both after fix? NA (User testing on Windows required)
+    -   Blocked on other issue: No
 
 **In progress Task List**:
--   Task 1: Complete the migration from EasyOCR to OpenVINO + PaddleOCR.
+-   Task 1: Complete Professional LPR Pipeline Implementation
     -   Priority: P0
 
 Task Detail:
 -   Task 1:
-    -   Where to resume: The agent has created  and . The next step is to edit  to remove the old EasyOCR logic and integrate the new engine. This includes updating the camera stream processing and OCR endpoints.
-    -   What will be achieved with this? This will fulfill a key user requirement for a more accurate and performant LPR system using their preferred technologies.
+    -   Where to resume: Continue refactoring . The basic structure is there, but the core logic for IoU-based stability tracking, the multi-frame voting buffer for OCR results, and the plate-specific cooldown mechanism needs to be completed and integrated into the .
+    -   What will be achieved with this? This will fulfill the user's most critical and detailed requirement, transforming the system from a simple OCR tool into a robust, commercial-grade LPR engine.
     -   Status: IN PROGRESS
     -   Should Test frontend/backend/both after fix? both
-    -   Blocked on something: The agent has not yet acquired the user's model files (, , ). It needs to ask the user for these files or how to access them.
+    -   Blocked on something: No
 
 **Upcoming and Future Tasks**
--   **P1: Ask User for OpenVINO Model Files:** Before proceeding with the OCR integration, the agent MUST ask the user to provide the , , and  files.
--   **P1: Refactor Settings Page:** Reorganize  to use tabs as requested: Veri Yönetimi (Data Management), LCD, and a general tab for other settings like quota and language.
--   **P1: Create Final BAT Scripts:** Create and test the final Windows  scripts (, , , ) for the OpenVINO-based application. The  script must show installation progress.
--   **P2: Implement Excel Import Logic:** The backend API endpoints for Excel import are placeholders. The full logic to parse an Excel file and perform bulk database updates needs to be implemented in .
+-   **P1: Implement ROI Drawing UI:** The backend is being prepared for a Region of Interest (ROI), but the frontend needs a UI on the Cameras page to allow the user to draw and save a rectangle on a camera feed frame.
+-   **P1: Implement Last Movements Modal:** The items in the Son Hareketler list on the dashboard need to become clickable, opening a modal window with detailed information about the event (plate image, timestamp, gate, status, etc.).
+-   **P1: Implement Denied Plate Alert:** Create the visual (red box overlay) and audio (beep sound) alert on the dashboard when a denied plate is detected.
+-   **P2: Re-evaluate PaddleOCR:** The initial request was to use PaddleOCR for recognition, but it was abandoned for EasyOCR due to installation and API stability issues. If EasyOCR's accuracy is not sufficient, a future task would be to reinvestigate a stable integration of PaddleOCR.
 
 **Completed work in this session**
--   **PlateGate MVP v1.0 & v2.0 Created:** A full-stack LPR application with a FastAPI backend, SQLite database, and React frontend was built from scratch.
--   **Feature Implementation:**
-    -   Hierarchical site management (Site > Block > Apartment) in  and .
-    -   Vehicle quota system implemented in  and controllable from .
-    -   Enhanced logging with user status and color-coding in .
-    -   Camera configuration updated to support Webcam/RTSP types and link to gates in .
-    -   Dashboard updated with a manual gate open button and live plate display area in .
-    -   A dedicated full-screen LCD display page was created at .
--   **Initial OCR and Tooling:**
-    -   An initial OCR engine using EasyOCR was integrated.
-    -   Placeholder  files for Windows deployment were created.
+-   **Technology Migration:** Switched from npm <command>
+
+Usage:
+
+npm install        install all the dependencies in your project
+npm install <foo>  add the <foo> dependency to your project
+npm test           run this project's tests
+npm run <foo>      run the script named <foo>
+npm <command> -h   quick help on <command>
+npm -l             display usage info for all commands
+npm help <term>    search for help on <term>
+npm help npm       more involved overview
+
+All commands:
+
+    access, adduser, audit, bugs, cache, ci, completion,
+    config, dedupe, deprecate, diff, dist-tag, docs, doctor,
+    edit, exec, explain, explore, find-dupes, fund, get, help,
+    help-search, hook, init, install, install-ci-test,
+    install-test, link, ll, login, logout, ls, org, outdated,
+    owner, pack, ping, pkg, prefix, profile, prune, publish,
+    query, rebuild, repo, restart, root, run-script, sbom,
+    search, set, shrinkwrap, star, stars, start, stop, team,
+    test, token, uninstall, unpublish, unstar, update, version,
+    view, whoami
+
+Specify configs in the ini-formatted file:
+    /root/.npmrc
+or on the command line via: npm <command> --key=value
+
+More configuration info: npm help config
+Configuration fields: npm help 7 config
+
+npm@10.8.2 /usr/lib/node_modules/npm to yarn install v1.22.22
+[1/4] Resolving packages...
+success Already up-to-date.
+Done in 0.09s. for frontend package management, resolving critical build errors.
+-   **UI Overhaul:**
+    -   Redesigned the entire application layout with a new collapsible side navigation menu ().
+    -   Redesigned the  page with a modern aesthetic, including a top status bar, a dedicated area for camera feeds, and a placeholder for a live-scrolling ticker.
+-   **Feature Implementation & Bug Fixes:**
+    -   Implemented a more robust Excel import/export logic using user-friendly names (Site/Block/Apartment No) instead of IDs ().
+    -   Fixed a critical bug on the  page where the LCD message saved on every keypress, and refactored the page into a tabbed layout.
+    -   Removed the global Manual Gate Open button from the dashboard and added individual open buttons under each camera feed.
+    -   Implemented auto-starting of camera streams when the dashboard loads.
+-   **Deployment Script Rework:** Extensively debugged and rewrote all  scripts (, , , ), moving them to the root directory and fixing numerous pathing and command issues.
 
 **Earlier issues found/mentioned but not fixed**
--   None were missed; the agent is currently working on the user's latest requests.
+-   **PaddleOCR Integration:** The user's original request to use PaddleOCR for character recognition was abandoned due to persistent technical issues (, process crashes). The agent fell back to EasyOCR, and the user has proceeded with this setup for now.
 
 **Known issue recurrence from previous fork**
--   N/A
+-   **Frontend Dependencies:** The project has a history of severe frontend dependency and build script issues, leading to the npm <command>
+
+Usage:
+
+npm install        install all the dependencies in your project
+npm install <foo>  add the <foo> dependency to your project
+npm test           run this project's tests
+npm run <foo>      run the script named <foo>
+npm <command> -h   quick help on <command>
+npm -l             display usage info for all commands
+npm help <term>    search for help on <term>
+npm help npm       more involved overview
+
+All commands:
+
+    access, adduser, audit, bugs, cache, ci, completion,
+    config, dedupe, deprecate, diff, dist-tag, docs, doctor,
+    edit, exec, explain, explore, find-dupes, fund, get, help,
+    help-search, hook, init, install, install-ci-test,
+    install-test, link, ll, login, logout, ls, org, outdated,
+    owner, pack, ping, pkg, prefix, profile, prune, publish,
+    query, rebuild, repo, restart, root, run-script, sbom,
+    search, set, shrinkwrap, star, stars, start, stop, team,
+    test, token, uninstall, unpublish, unstar, update, version,
+    view, whoami
+
+Specify configs in the ini-formatted file:
+    /root/.npmrc
+or on the command line via: npm <command> --key=value
+
+More configuration info: npm help config
+Configuration fields: npm help 7 config
+
+npm@10.8.2 /usr/lib/node_modules/npm -> yarn install v1.22.22
+[1/4] Resolving packages...
+success Already up-to-date.
+Done in 0.02s. migration and the removal of . This area is a significant risk for future development.
+-   **Deployment Scripts (.bat):** The  scripts have failed multiple times for the user due to pathing and environment issues. They remain a fragile part of the system.
 
 **Code Architecture**
 
 
 **Key Technical Concepts**
--   **Backend:** FastAPI, SQLite3 (via  standard library).
--   **Frontend:** React, React Router, Tailwind CSS, Shadcn UI components.
--   **OCR Engine:** Migrating from EasyOCR to a combination of OpenVINO (for detection) and PaddleOCR (for recognition).
--   **Deployment:** Windows environment using  scripts.
+-   **Backend:** FastAPI, SQLite3
+-   **Frontend:** React, React Router, Tailwind CSS, Shadcn UI, **Yarn** (for package management).
+-   **OCR Pipeline:** OpenVINO (for detection) + EasyOCR (for recognition).
+-   **Professional LPR Logic:** IoU tracking for object stability, throttling, multi-frame voting, and cooldown periods.
+-   **Deployment:** Windows  scripts.
 
 **key DB schema**
+-   (No changes since last fork)
 -   : (site_id, name)
 -   : (block_id, site_id, name, apartment_count)
 -   : (apartment_id, block_id, number, resident_name, resident_surname)
 -   : (plate_id, apartment_id, plate_number, status)
--   : (camera_id, name, type, rtsp_url, username, password, gate_id, direction)
+-   : (camera_id, name, type, rtsp_url, username, password, gate_id, direction, **roi**)
 -   : (gate_id, name, ip_address, open_command, close_command, close_enabled)
 -   : (log_id, timestamp, plate_number, image_path, status, apartment_id)
 
 **changes in tech stack**
--   The OCR engine is being migrated from  to  + .
+-   **Frontend Package Manager:** Switched from npm <command>
+
+Usage:
+
+npm install        install all the dependencies in your project
+npm install <foo>  add the <foo> dependency to your project
+npm test           run this project's tests
+npm run <foo>      run the script named <foo>
+npm <command> -h   quick help on <command>
+npm -l             display usage info for all commands
+npm help <term>    search for help on <term>
+npm help npm       more involved overview
+
+All commands:
+
+    access, adduser, audit, bugs, cache, ci, completion,
+    config, dedupe, deprecate, diff, dist-tag, docs, doctor,
+    edit, exec, explain, explore, find-dupes, fund, get, help,
+    help-search, hook, init, install, install-ci-test,
+    install-test, link, ll, login, logout, ls, org, outdated,
+    owner, pack, ping, pkg, prefix, profile, prune, publish,
+    query, rebuild, repo, restart, root, run-script, sbom,
+    search, set, shrinkwrap, star, stars, start, stop, team,
+    test, token, uninstall, unpublish, unstar, update, version,
+    view, whoami
+
+Specify configs in the ini-formatted file:
+    /root/.npmrc
+or on the command line via: npm <command> --key=value
+
+More configuration info: npm help config
+Configuration fields: npm help 7 config
+
+npm@10.8.2 /usr/lib/node_modules/npm to yarn install v1.22.22
+[1/4] Resolving packages...
+success Already up-to-date.
+Done in 0.02s. to resolve dependency conflicts.
+-   **Frontend Build System:** Implicitly switched from  to  after removing  to fix a startup error. This led to the loss of path alias () support, which was fixed by manually updating all imports to use relative paths.
+-   **OCR Recognition Engine:** The attempt to migrate to **PaddleOCR** was abandoned; the system now uses **EasyOCR** for recognition.
 
 **All files of reference**
--   : The core backend file containing all APIs. It needs to be updated to use the new OCR engine.
--   : New file for the OpenVINO/PaddleOCR logic. (In Progress)
--   : New file to manage camera streams with the new engine. (In Progress)
--   : Needs to be refactored to include tabs and fix the LCD message input bug.
--   : Handles camera configuration.
--   , : These scripts will need to be finalized for the new application structure.
+-   **/app/backend/stream_processor.py**: Core file for the new professional LPR logic. **(Currently being edited)**
+-   **/app/backend/plate_engine.py**: Contains the logic for detection and recognition, being refactored.
+-   **/app/frontend/src/pages/Dashboard.js**: The newly redesigned dashboard.
+-   **/app/frontend/src/components/Layout.js**: The new main layout with the collapsible sidebar.
+-   **/app/install.bat**, **/app/start.bat**: Critical deployment scripts that were recently fixed.
+-   **/app/frontend/package.json**: Defines frontend dependencies and scripts (now uses yarn install v1.22.22
+[1/4] Resolving packages...
+success Already up-to-date.
+Done in 0.04s. and ).
 
 **Areas that need refactoring**:
--   **:** This file is over 1000 lines long and contains all API logic. It should be broken down into smaller, more manageable router files (e.g., , ).
--   **:** The page requires a significant UI refactor to implement a tabbed layout as requested by the user.
+-   **:** Remains a monolithic file with all API logic. It should eventually be broken down into separate router files for better maintainability.
+-   **Frontend Paths:** The manual conversion of all  aliases to relative paths is a brittle solution. A proper refactor would involve re-integrating a build tool that supports  or path aliases (, ) to make the codebase cleaner and easier to maintain.
 
 **key api endpoints**
--   , ,  (CRUD for site management)
--    (CRUD for gate management)
--    (CRUD for camera management)
--    (CRUD for plate management)
--    (GET logs)
--    (GET/POST for various settings)
--   ,  (For Excel operations)
--    (To check OCR engine status)
+-   : Starts processing a camera stream.
+-   : Gets the latest Base64-encoded frame from a stream, which will now include the bounding box drawn on it.
+-   : (New/Implicit) A new WebSocket or SSE endpoint will be needed to push confirmed plate-read events to the frontend's live ticker.
 
 **Critical Info for New Agent**
--   You are in the middle of a critical technology migration from EasyOCR to OpenVINO + PaddleOCR. This is the user's top priority.
--   **You MUST ask the user for the custom OpenVINO model files** (, , ) before you can complete the OCR engine implementation in .
--   The user expects a commercial-grade, stable application. Pay close attention to error handling, performance, and usability bugs like the one on the settings page.
--   The  file is very large. While refactoring is not the primary task, be aware that breaking it into smaller routers would be a good practice for maintainability.
+-   **PRIORITY #1:** You must continue and complete the implementation of the **professional LPR pipeline** described in the user's latest messages. This is a non-negotiable, complex task involving state management for plate tracking (IoU, voting, cooldowns) in . The user is technically proficient and will expect this architecture to be implemented correctly.
+-   **Frontend is Fragile:** The frontend build system was recently stabilized after major issues. **Do not change the package manager from yarn install v1.22.22
+[1/4] Resolving packages...
+success Already up-to-date.
+Done in 0.02s. or the  build system.** Be cautious when adding or updating dependencies.
+-   **User Testing is Key:** The  scripts and webcam functionality can only be fully validated by the user on their Windows machine. Provide them with clear instructions and updated scripts.
+-   **Follow the New Design:** Adhere to the new UI/UX patterns (collapsible menu, dashboard layout) for all future feature additions.
 
 **documents and test reports created in this job**
--   
--   
--   
+-    (Updated)
 -   
 
 **Last 10 User Messages and any pending HUMAN messages**
-1.  **sonraki adımı tamamla**: User asks to proceed with the next steps after the v2.0 update. (Completed)
-2.  **bu sistemi openvino ve paddleocr için düzenleyelim!...**: A very detailed request to replace EasyOCR with OpenVINO+PaddleOCR, refactor the settings page with tabs, fix the LCD message input, finalize  scripts, and ensure everything is commercial grade. (In Progress)
-3.  **Site ekleme bölümünde Blok ekleme de olması gerekiyor!...**: A large feature request detailing v2.0 changes, including the site hierarchy, quota system, Excel import/export, LCD page, manual gate opening, and log improvements. (Completed)
-4.  **Harika! Plaka formu mükemmel çalışıyor...**: User confirms the v1.0 UI looks good. (Acknowledged)
-5.  **Mükemmel! Tüm testler geçti...**: User acknowledges the agent's successful tests for v1.0. (Acknowledged)
-6.  **1 d 2 b 3 b 4 get post 5 raporlama istatistik devam et**: User's initial choices for the application stack and features. (Completed)
+1.  **tamam şuan normal çalıştı...**: User confirms the system now installs and runs. New requests: camera feed is missing on the dashboard, and the main manual open button is now redundant. (Partially addressed)
+2.  **kamera görüntüsü gelmedi!...**: User reports the camera feed is still not showing up, even with backend logs indicating API calls. They specify the stream should start automatically on the dashboard. (Addressed by auto-start logic)
+3.  **ben test ederken sen düzenleme yap!...**: User requests a major dashboard redesign while they test the camera feed: collapsible left menu, redesigned Last Movements with clickable details in a modal, alerts for denied plates, and a more modern/minimalist stats area. (Implemented)
+4.  **tamam böyle daha iyi!...**: User approves of the new design. New issues: plate reading/detection is not working (no bounding box), and the camera feed disappears when navigating away from the dashboard. Requests a live-scrolling ticker at the bottom and ROI drawing functionality. (Partially addressed)
+5.  **Mevcut PlateGate OCR Worker...**: A very detailed, multi-point message from the user specifying the exact architecture for a **professional-grade LPR system**. This is the most critical request and is now the primary task. It dictates that OCR must only run on stable, cropped bounding boxes from OpenVINO, with throttling, voting, and cooldown logic. (In Progress)
+6.  The preceding messages detail a long and frustrating debugging session for the user trying to get the  scripts and frontend to run, involving  errors, npm <command>
+
+Usage:
+
+npm install        install all the dependencies in your project
+npm install <foo>  add the <foo> dependency to your project
+npm test           run this project's tests
+npm run <foo>      run the script named <foo>
+npm <command> -h   quick help on <command>
+npm -l             display usage info for all commands
+npm help <term>    search for help on <term>
+npm help npm       more involved overview
+
+All commands:
+
+    access, adduser, audit, bugs, cache, ci, completion,
+    config, dedupe, deprecate, diff, dist-tag, docs, doctor,
+    edit, exec, explain, explore, find-dupes, fund, get, help,
+    help-search, hook, init, install, install-ci-test,
+    install-test, link, ll, login, logout, ls, org, outdated,
+    owner, pack, ping, pkg, prefix, profile, prune, publish,
+    query, rebuild, repo, restart, root, run-script, sbom,
+    search, set, shrinkwrap, star, stars, start, stop, team,
+    test, token, uninstall, unpublish, unstar, update, version,
+    view, whoami
+
+Specify configs in the ini-formatted file:
+    /root/.npmrc
+or on the command line via: npm <command> --key=value
+
+More configuration info: npm help config
+Configuration fields: npm help 7 config
+
+npm@10.8.2 /usr/lib/node_modules/npm dependency conflicts, and path issues. These were eventually resolved by switching to yarn install v1.22.22
+[1/4] Resolving packages...
+success Already up-to-date.
+Done in 0.02s. and manually fixing all path aliases.
 
 **Project Health Check:**
--   **Broken:** The core OCR functionality is currently broken due to the in-progress migration from EasyOCR to OpenVINO/PaddleOCR.
--   **Mocked:** Camera feeds are likely using placeholders. The new  is intended to handle live RTSP/webcam feeds.
+-   **Broken:** The core LPR functionality is in the middle of a major architectural refactor () and is not fully operational. Key features like bounding box drawing, stability checks, and result voting are incomplete.
+-   **Mocked:** The live camera feed functionality relies on the user's local webcam, which cannot be tested in the agent's environment. The new live ticker on the dashboard is visually present but not yet connected to a data source.
 
 **3rd Party Integrations**
--   **EasyOCR**: Being deprecated and removed.
--   **OpenVINO**: In progress. A computer vision toolkit for optimizing deep learning models.
--   **PaddleOCR**: In progress. A powerful OCR toolkit.
+-   **OpenVINO**: Used for license plate detection.
+-   **EasyOCR**: Used for character recognition on cropped plate images.
+-   **PaddleOCR**: **(Abandoned)** Attempted to use but was removed due to instability.
 
 **Testing status**
--   Testing agent used after significant changes: YES
+-   Testing agent used after significant changes: YES, but prior to the latest architectural refactoring.
 -   Troubleshoot agent used after agent stuck in loop: NO
--   Test files created:
-    -   
-    -   
-    -   
--   Known regressions: The main OCR functionality is intentionally non-operational during the migration.
+-   Test files created: [  ]
+-   Known regressions: The entire LPR logic is intentionally being refactored and is not in a stable, working state.
 
 **Credentials to test flow:**
--   No external credentials are required. The application uses a local SQLite database.
+-   N/A. The application uses a local SQLite database and is self-contained.
 
 **What agent forgot to execute**
--   The agent has not yet asked the user to provide the essential OpenVINO model files (, , ) that the user mentioned they possess. The OCR integration cannot be completed without them.
--   The user's request for a progress indicator in the  script has not been addressed.</analysis>
+-   The implementation of the **ROI (Region of Interest) drawing feature** on the camera settings page has been requested but not started.
+-   The implementation of the **clickable modal** for the Son Hareketler (Last Movements) log has not been started.
+-   The implementation of the **denied plate alert** (visual + audio) has not been started.</analysis>
