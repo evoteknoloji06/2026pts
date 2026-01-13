@@ -1,22 +1,55 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Video, Circle, DoorOpen, AlertTriangle } from 'lucide-react';
+import { Video, Circle, DoorOpen, AlertTriangle, Loader2 } from 'lucide-react';
 import { gatesApi, streamApi } from '../lib/api';
 import { toast } from 'sonner';
 import { Button } from './ui/button';
-
-const API_URL = process.env.REACT_APP_BACKEND_URL || '';
 
 export default function CameraFeed({ camera, onClick, placeholder = false, gates = [] }) {
   const [openingGate, setOpeningGate] = useState(false);
   const [frameUrl, setFrameUrl] = useState(null);
   const [streamError, setStreamError] = useState(false);
   const [isStreaming, setIsStreaming] = useState(false);
+  const [isStarting, setIsStarting] = useState(false);
   const intervalRef = useRef(null);
+  const startAttemptedRef = useRef(false);
 
   // Find the gate associated with this camera
   const associatedGate = gates.find(g => g.id === camera?.gate_id);
 
-  // Start fetching frames when component mounts
+  // Auto-start stream when component mounts
+  useEffect(() => {
+    if (!camera?.id || placeholder || startAttemptedRef.current) return;
+
+    const autoStartStream = async () => {
+      startAttemptedRef.current = true;
+      setIsStarting(true);
+      
+      try {
+        // Start the stream
+        await streamApi.start(camera.id);
+        console.log(`Stream started for camera ${camera.id}`);
+        
+        // Wait a bit for stream to initialize
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        
+        setIsStarting(false);
+      } catch (error) {
+        console.error('Auto-start stream error:', error);
+        setIsStarting(false);
+      }
+    };
+
+    autoStartStream();
+
+    return () => {
+      // Cleanup - stop stream when component unmounts
+      if (camera?.id) {
+        streamApi.stop(camera.id).catch(() => {});
+      }
+    };
+  }, [camera?.id, placeholder]);
+
+  // Fetch frames continuously
   useEffect(() => {
     if (!camera?.id || placeholder) return;
 
@@ -28,40 +61,58 @@ export default function CameraFeed({ camera, onClick, placeholder = false, gates
           setStreamError(false);
           setIsStreaming(true);
         } else {
-          setStreamError(true);
+          // No frame yet but not an error
+          if (!isStarting) {
+            setStreamError(true);
+          }
           setIsStreaming(false);
         }
       } catch (error) {
-        // Stream not started yet or error
-        setStreamError(true);
+        if (!isStarting) {
+          setStreamError(true);
+        }
         setIsStreaming(false);
       }
     };
 
-    // Initial fetch
-    fetchFrame();
-
-    // Fetch frames every 100ms (10 FPS)
-    intervalRef.current = setInterval(fetchFrame, 200);
+    // Start fetching frames after a short delay
+    const startDelay = setTimeout(() => {
+      fetchFrame();
+      // Fetch frames every 100ms (10 FPS)
+      intervalRef.current = setInterval(fetchFrame, 100);
+    }, 500);
 
     return () => {
+      clearTimeout(startDelay);
       if (intervalRef.current) {
         clearInterval(intervalRef.current);
       }
     };
-  }, [camera?.id, placeholder]);
+  }, [camera?.id, placeholder, isStarting]);
 
-  // Start stream when camera is clicked
-  const handleStartStream = async (e) => {
+  // Manual restart stream
+  const handleRestartStream = async (e) => {
     e.stopPropagation();
     if (!camera?.id) return;
     
+    setIsStarting(true);
+    setStreamError(false);
+    
     try {
+      // Stop first
+      await streamApi.stop(camera.id).catch(() => {});
+      await new Promise(resolve => setTimeout(resolve, 500));
+      
+      // Start again
       await streamApi.start(camera.id);
-      toast.success(`${camera.name} stream baslatildi`);
-      setStreamError(false);
+      toast.success(`${camera.name} yeniden baslatildi`);
+      
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      setIsStarting(false);
     } catch (error) {
       toast.error('Stream baslatilamadi');
+      setIsStarting(false);
+      setStreamError(true);
     }
   };
 
@@ -102,17 +153,24 @@ export default function CameraFeed({ camera, onClick, placeholder = false, gates
         />
       ) : (
         <div className="w-full h-full flex flex-col items-center justify-center bg-zinc-900">
-          {streamError ? (
+          {isStarting ? (
+            <>
+              <Loader2 size={32} className="text-blue-500 mb-2 animate-spin" />
+              <p className="text-sm text-zinc-400">Kamera baslatiliyor...</p>
+              <p className="text-xs text-zinc-600 mt-1">{camera?.name}</p>
+            </>
+          ) : streamError ? (
             <>
               <AlertTriangle size={32} className="text-amber-500 mb-2" />
-              <p className="text-sm text-zinc-400 mb-3">Stream baslatilmadi</p>
+              <p className="text-sm text-zinc-400 mb-1">Kamera baglanti hatasi</p>
+              <p className="text-xs text-zinc-600 mb-3">{camera?.name}</p>
               <Button 
                 size="sm" 
-                onClick={handleStartStream}
+                onClick={handleRestartStream}
                 className="bg-blue-600 hover:bg-blue-500"
               >
                 <Video size={14} className="mr-1" />
-                Stream Baslat
+                Yeniden Baslat
               </Button>
             </>
           ) : (
@@ -123,9 +181,6 @@ export default function CameraFeed({ camera, onClick, placeholder = false, gates
           )}
         </div>
       )}
-
-      {/* Overlays */}
-      <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
 
       {/* Top left - Camera name */}
       <div className="absolute top-3 left-3 flex items-center gap-2 bg-black/60 backdrop-blur-sm px-2 py-1 rounded text-xs text-white">
@@ -140,11 +195,11 @@ export default function CameraFeed({ camera, onClick, placeholder = false, gates
         )}
       </div>
 
-      {/* Top right - REC indicator */}
+      {/* Top right - LIVE indicator */}
       {isStreaming && (
-        <div className="absolute top-3 right-3 flex items-center gap-1.5 bg-black/60 backdrop-blur-sm px-2 py-1 rounded text-xs">
-          <Circle size={8} className="fill-red-500 text-red-500 animate-pulse" />
-          <span className="text-red-500 font-medium">CANLI</span>
+        <div className="absolute top-3 right-3 flex items-center gap-1.5 bg-red-600/80 backdrop-blur-sm px-2 py-1 rounded text-xs">
+          <Circle size={8} className="fill-white text-white animate-pulse" />
+          <span className="text-white font-medium">CANLI</span>
         </div>
       )}
 
@@ -175,11 +230,13 @@ export default function CameraFeed({ camera, onClick, placeholder = false, gates
       </div>
 
       {/* Stream type badge */}
-      <div className="absolute bottom-12 left-3 opacity-0 group-hover:opacity-100 transition-opacity">
-        <span className="text-[10px] bg-zinc-800 px-2 py-1 rounded text-zinc-400 uppercase">
-          {camera?.stream_type || 'WEBCAM'}
-        </span>
-      </div>
+      {isStreaming && (
+        <div className="absolute bottom-12 left-3">
+          <span className="text-[10px] bg-zinc-800/80 px-2 py-1 rounded text-zinc-400 uppercase">
+            {camera?.stream_type === 'webcam' ? 'WEBCAM' : 'RTSP'}
+          </span>
+        </div>
+      )}
     </div>
   );
 }
