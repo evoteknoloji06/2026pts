@@ -1164,20 +1164,24 @@ async def import_plates(file: UploadFile = File(...)):
 # OCR API Endpoints
 @api_router.post("/ocr/read")
 async def ocr_read_plate(file: UploadFile = File(...)):
-    """Read plate from uploaded image"""
-    if not OCR_AVAILABLE:
-        raise HTTPException(status_code=503, detail="OCR not available")
+    """Read plate from uploaded image using OpenVINO + PaddleOCR"""
+    if not ENGINE_AVAILABLE:
+        raise HTTPException(status_code=503, detail="OCR engine not available")
     
     try:
         contents = await file.read()
-        ocr = get_ocr()
-        plate, confidence = ocr.read_plate_from_bytes(contents)
+        engine = get_plate_engine()
+        results = engine.read_from_bytes(contents)
         
-        if plate:
+        if results:
+            best = results[0]
             return {
                 "success": True,
-                "plate_number": plate,
-                "confidence": confidence
+                "plate_number": best['plate'],
+                "plate_formatted": best['plate_formatted'],
+                "confidence": best['confidence'],
+                "bbox": best.get('bbox'),
+                "all_results": results
             }
         else:
             return {
@@ -1185,29 +1189,34 @@ async def ocr_read_plate(file: UploadFile = File(...)):
                 "message": "No plate detected"
             }
     except Exception as e:
+        logger.error(f"OCR read error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 @api_router.get("/ocr/status")
 async def ocr_status():
     """Get OCR engine status"""
-    if not OCR_AVAILABLE:
+    if not ENGINE_AVAILABLE:
         return {
             "available": False,
-            "gpu": False,
-            "message": "OCR module not loaded"
+            "openvino": False,
+            "paddleocr": False,
+            "message": "OCR engine not loaded"
         }
     
     try:
-        ocr = get_ocr()
+        engine = get_plate_engine()
+        status = engine.get_status()
         return {
-            "available": ocr.reader is not None,
-            "gpu": ocr.gpu_available,
-            "message": "OCR ready"
+            "available": status['ready'],
+            "openvino": status['openvino_available'],
+            "paddleocr": status['paddleocr_available'],
+            "message": "OpenVINO + PaddleOCR ready" if status['ready'] else "Engine loading..."
         }
     except Exception as e:
         return {
             "available": False,
-            "gpu": False,
+            "openvino": False,
+            "paddleocr": False,
             "message": str(e)
         }
 
@@ -1215,7 +1224,7 @@ async def ocr_status():
 @api_router.post("/stream/start/{camera_id}")
 async def start_stream(camera_id: str):
     """Start stream for a camera"""
-    if not OCR_AVAILABLE:
+    if not ENGINE_AVAILABLE:
         raise HTTPException(status_code=503, detail="Stream manager not available")
     
     conn = get_db()
@@ -1248,7 +1257,7 @@ async def start_stream(camera_id: str):
 @api_router.post("/stream/stop/{camera_id}")
 async def stop_stream(camera_id: str):
     """Stop stream for a camera"""
-    if not OCR_AVAILABLE:
+    if not ENGINE_AVAILABLE:
         raise HTTPException(status_code=503, detail="Stream manager not available")
     
     try:
@@ -1261,7 +1270,7 @@ async def stop_stream(camera_id: str):
 @api_router.get("/stream/frame/{camera_id}")
 async def get_stream_frame(camera_id: str):
     """Get current frame from camera as JPEG"""
-    if not OCR_AVAILABLE:
+    if not ENGINE_AVAILABLE:
         raise HTTPException(status_code=503, detail="Stream manager not available")
     
     try:
@@ -1278,7 +1287,7 @@ async def get_stream_frame(camera_id: str):
 @api_router.get("/stream/frame64/{camera_id}")
 async def get_stream_frame_base64(camera_id: str):
     """Get current frame as base64"""
-    if not OCR_AVAILABLE:
+    if not ENGINE_AVAILABLE:
         return {"frame": None, "error": "Stream manager not available"}
     
     try:
@@ -1292,7 +1301,7 @@ async def get_stream_frame_base64(camera_id: str):
 @api_router.get("/stream/status")
 async def get_all_stream_status():
     """Get status of all streams"""
-    if not OCR_AVAILABLE:
+    if not ENGINE_AVAILABLE:
         return {"streams": {}, "available": False}
     
     try:

@@ -67,7 +67,7 @@ class OpenVINODetector:
     
     def detect(self, image: np.ndarray, conf_threshold: float = 0.5) -> List[Dict]:
         """
-        Detect license plates in image
+        Detect license plates in image using YOLOv8 OpenVINO model
         Returns list of detections with bbox and confidence
         """
         if not self.loaded:
@@ -75,30 +75,54 @@ class OpenVINODetector:
                 return []
         
         try:
-            # Get input shape
-            n, c, h, w = self.input_layer.shape
+            # Get input shape from model (YOLOv8: NCHW format)
+            input_shape = self.input_layer.shape
+            h, w = input_shape[2], input_shape[3]  # 640x640 for YOLOv8
             
             # Preprocess
             original_h, original_w = image.shape[:2]
-            resized = cv2.resize(image, (w, h))
             
-            # Normalize and transpose
-            input_image = resized.astype(np.float32) / 255.0
+            # Letterbox resize to maintain aspect ratio
+            scale = min(w / original_w, h / original_h)
+            new_w, new_h = int(original_w * scale), int(original_h * scale)
+            resized = cv2.resize(image, (new_w, new_h))
+            
+            # Create padded image
+            padded = np.full((h, w, 3), 114, dtype=np.uint8)
+            pad_x = (w - new_w) // 2
+            pad_y = (h - new_h) // 2
+            padded[pad_y:pad_y+new_h, pad_x:pad_x+new_w] = resized
+            
+            # Normalize and transpose (HWC -> CHW)
+            input_image = padded.astype(np.float32) / 255.0
             input_image = input_image.transpose(2, 0, 1)
             input_image = np.expand_dims(input_image, axis=0)
             
             # Inference
             result = self.net([input_image])[self.output_layer]
             
+            # YOLOv8 output format: [1, 5, 8400] -> transpose to [8400, 5]
+            # Format: [x_center, y_center, width, height, conf]
+            output = result[0].T  # Shape: [8400, 5]
+            
             # Parse detections
             detections = []
-            for detection in result[0][0]:
-                confidence = float(detection[2])
+            for detection in output:
+                confidence = float(detection[4])
                 if confidence > conf_threshold:
-                    x1 = int(detection[3] * original_w)
-                    y1 = int(detection[4] * original_h)
-                    x2 = int(detection[5] * original_w)
-                    y2 = int(detection[6] * original_h)
+                    # Convert from center format to corner format
+                    cx, cy, bw, bh = detection[:4]
+                    
+                    # Remove padding and scale back to original
+                    cx = (cx - pad_x) / scale
+                    cy = (cy - pad_y) / scale
+                    bw = bw / scale
+                    bh = bh / scale
+                    
+                    x1 = int(cx - bw / 2)
+                    y1 = int(cy - bh / 2)
+                    x2 = int(cx + bw / 2)
+                    y2 = int(cy + bh / 2)
                     
                     # Validate bbox
                     x1 = max(0, min(x1, original_w))
@@ -112,11 +136,39 @@ class OpenVINODetector:
                             'confidence': confidence
                         })
             
-            return detections
+            # Sort by confidence and apply NMS manually
+            detections.sort(key=lambda x: x['confidence'], reverse=True)
+            final_detections = []
+            for det in detections:
+                is_duplicate = False
+                for existing in final_detections:
+                    if self._iou(det['bbox'], existing['bbox']) > 0.5:
+                        is_duplicate = True
+                        break
+                if not is_duplicate:
+                    final_detections.append(det)
+            
+            return final_detections
             
         except Exception as e:
             logger.error(f"Detection error: {e}")
+            import traceback
+            logger.error(traceback.format_exc())
             return []
+    
+    def _iou(self, box1: List[int], box2: List[int]) -> float:
+        """Calculate IoU between two boxes"""
+        x1 = max(box1[0], box2[0])
+        y1 = max(box1[1], box2[1])
+        x2 = min(box1[2], box2[2])
+        y2 = min(box1[3], box2[3])
+        
+        inter_area = max(0, x2 - x1) * max(0, y2 - y1)
+        box1_area = (box1[2] - box1[0]) * (box1[3] - box1[1])
+        box2_area = (box2[2] - box2[0]) * (box2[3] - box2[1])
+        
+        union_area = box1_area + box2_area - inter_area
+        return inter_area / union_area if union_area > 0 else 0
     
     def crop_plate(self, image: np.ndarray, bbox: List[int], padding: int = 5) -> np.ndarray:
         """Crop plate region from image with padding"""
