@@ -1199,7 +1199,7 @@ async def ocr_status():
         return {
             "available": False,
             "openvino": False,
-            "paddleocr": False,
+            "easyocr": False,
             "message": "OCR engine not loaded"
         }
     
@@ -1209,14 +1209,14 @@ async def ocr_status():
         return {
             "available": status['ready'],
             "openvino": status['openvino_available'],
-            "paddleocr": status['paddleocr_available'],
-            "message": "OpenVINO + PaddleOCR ready" if status['ready'] else "Engine loading..."
+            "easyocr": status['easyocr_available'],
+            "message": "OpenVINO + EasyOCR ready" if status['ready'] else "Engine loading..."
         }
     except Exception as e:
         return {
             "available": False,
             "openvino": False,
-            "paddleocr": False,
+            "easyocr": False,
             "message": str(e)
         }
 
