@@ -1219,7 +1219,7 @@ async def export_all_data_excel():
 
 @api_router.post("/import/excel")
 async def import_excel_data(file: UploadFile = File(...)):
-    """Import data from Excel file"""
+    """Import data from Excel file - User friendly format with Site/Block/Apartment names"""
     from openpyxl import load_workbook
     
     content = await file.read()
@@ -1231,77 +1231,129 @@ async def import_excel_data(file: UploadFile = File(...)):
     
     results = {"sites": 0, "blocks": 0, "apartments": 0, "plates": 0, "errors": []}
     
-    # Import Sites
+    # Import Sites (Site Adi, Adres, Aciklama, Hosgeldiniz, Gule Gule)
     if "Siteler" in wb.sheetnames:
         ws = wb["Siteler"]
         for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
-            if not row[1]:  # Skip empty rows
+            if not row[0]:  # Skip empty rows (Site Adi is first column now)
                 continue
             try:
-                site_id = row[0] if row[0] else str(uuid.uuid4())
-                cursor.execute(
-                    """INSERT OR REPLACE INTO sites (id, name, address, description, welcome_message, goodbye_message, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-                    (site_id, row[1], row[2] or '', row[3] or '', row[4] or 'Hosgeldiniz', row[5] or 'Gule Gule', now, now)
-                )
+                # Check if site exists by name
+                cursor.execute("SELECT id FROM sites WHERE name = ?", (row[0],))
+                existing = cursor.fetchone()
+                if existing:
+                    site_id = existing[0]
+                    cursor.execute(
+                        """UPDATE sites SET address=?, description=?, welcome_message=?, goodbye_message=?, updated_at=? WHERE id=?""",
+                        (row[1] or '', row[2] or '', row[3] or 'Hosgeldiniz', row[4] or 'Gule Gule', now, site_id)
+                    )
+                else:
+                    site_id = str(uuid.uuid4())
+                    cursor.execute(
+                        """INSERT INTO sites (id, name, address, description, welcome_message, goodbye_message, created_at, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                        (site_id, row[0], row[1] or '', row[2] or '', row[3] or 'Hosgeldiniz', row[4] or 'Gule Gule', now, now)
+                    )
                 results["sites"] += 1
             except Exception as e:
                 results["errors"].append(f"Siteler satir {row_idx}: {str(e)}")
     
-    # Import Blocks
+    # Import Blocks (Site Adi, Blok Adi, Daire Sayisi)
     if "Bloklar" in wb.sheetnames:
         ws = wb["Bloklar"]
         for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
-            if not row[3]:  # Skip if no block name
+            if not row[0] or not row[1]:  # Skip if no site name or block name
                 continue
             try:
-                block_id = row[0] if row[0] else str(uuid.uuid4())
-                site_id = row[1]
-                if not site_id:
+                # Find site by name
+                cursor.execute("SELECT id FROM sites WHERE name = ?", (row[0],))
+                site_row = cursor.fetchone()
+                if not site_row:
+                    results["errors"].append(f"Bloklar satir {row_idx}: Site bulunamadi: {row[0]}")
                     continue
-                cursor.execute(
-                    """INSERT OR REPLACE INTO blocks (id, site_id, name, apartment_count, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?)""",
-                    (block_id, site_id, row[3], row[4] or 0, now, now)
-                )
+                site_id = site_row[0]
+                
+                # Check if block exists
+                cursor.execute("SELECT id FROM blocks WHERE site_id = ? AND name = ?", (site_id, row[1]))
+                existing = cursor.fetchone()
+                if existing:
+                    block_id = existing[0]
+                    cursor.execute(
+                        """UPDATE blocks SET apartment_count=?, updated_at=? WHERE id=?""",
+                        (row[2] or 0, now, block_id)
+                    )
+                else:
+                    block_id = str(uuid.uuid4())
+                    cursor.execute(
+                        """INSERT INTO blocks (id, site_id, name, apartment_count, created_at, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?)""",
+                        (block_id, site_id, row[1], row[2] or 0, now, now)
+                    )
+                    # Create apartments
+                    apt_count = int(row[2] or 0)
+                    for apt_num in range(1, apt_count + 1):
+                        apt_id = str(uuid.uuid4())
+                        cursor.execute(
+                            """INSERT OR IGNORE INTO apartments (id, block_id, number, quota, current_inside, created_at, updated_at)
+                            VALUES (?, ?, ?, 4, 0, ?, ?)""",
+                            (apt_id, block_id, str(apt_num), now, now)
+                        )
                 results["blocks"] += 1
             except Exception as e:
                 results["errors"].append(f"Bloklar satir {row_idx}: {str(e)}")
     
-    # Import Apartments
-    if "Daireler" in wb.sheetnames:
-        ws = wb["Daireler"]
-        for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
-            if not row[4]:  # Skip if no apartment number
-                continue
-            try:
-                apt_id = row[0] if row[0] else str(uuid.uuid4())
-                block_id = row[1]
-                if not block_id:
-                    continue
-                cursor.execute(
-                    """INSERT OR REPLACE INTO apartments (id, block_id, number, quota, current_inside, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, 0, ?, ?)""",
-                    (apt_id, block_id, str(row[4]), row[5] or 4, now, now)
-                )
-                results["apartments"] += 1
-            except Exception as e:
-                results["errors"].append(f"Daireler satir {row_idx}: {str(e)}")
-    
-    # Import Plates
+    # Import Plates (Plaka No, Ad, Soyad, Site Adi, Blok Adi, Daire No, Durum 1/0)
     if "Plakalar" in wb.sheetnames:
         ws = wb["Plakalar"]
         for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
-            if not row[1]:  # Skip if no plate number
+            if not row[0]:  # Skip if no plate number
                 continue
             try:
-                plate_id = row[0] if row[0] else str(uuid.uuid4())
-                plate_nums = [p.strip().upper().replace(" ", "").replace("-", "") for p in str(row[1]).split(",")]
-                cursor.execute(
-                    """INSERT OR REPLACE INTO plates (id, plate_numbers, owner_name, owner_surname, apartment_id, status, is_active, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)""",
-                    (plate_id, json.dumps(plate_nums), row[2] or '', row[3] or '', row[4] or None, row[7] or 'allowed', now, now)
-                )
+                plate_number = str(row[0]).strip().upper().replace(" ", "").replace("-", "")
+                owner_name = str(row[1] or '')
+                owner_surname = str(row[2] or '')
+                site_name = str(row[3] or '') if row[3] else None
+                block_name = str(row[4] or '') if row[4] else None
+                apt_number = str(row[5] or '') if row[5] else None
+                status_val = row[6] if len(row) > 6 else 1
+                
+                # Convert 1/0 to allowed/denied
+                if status_val == 1 or status_val == '1' or str(status_val).lower() in ['izinli', 'allowed', 'evet', 'yes']:
+                    status = 'allowed'
+                else:
+                    status = 'denied'
+                
+                # Find apartment_id by names
+                apartment_id = None
+                if site_name and block_name and apt_number:
+                    cursor.execute("""
+                        SELECT a.id FROM apartments a
+                        JOIN blocks b ON a.block_id = b.id
+                        JOIN sites s ON b.site_id = s.id
+                        WHERE s.name = ? AND b.name = ? AND a.number = ?
+                    """, (site_name, block_name, apt_number))
+                    apt_row = cursor.fetchone()
+                    if apt_row:
+                        apartment_id = apt_row[0]
+                
+                # Check if plate already exists
+                cursor.execute("SELECT id, plate_numbers FROM plates WHERE plate_numbers LIKE ?", (f'%{plate_number}%',))
+                existing = cursor.fetchone()
+                
+                if existing:
+                    # Update existing
+                    cursor.execute(
+                        """UPDATE plates SET owner_name=?, owner_surname=?, apartment_id=?, status=?, updated_at=? WHERE id=?""",
+                        (owner_name, owner_surname, apartment_id, status, now, existing[0])
+                    )
+                else:
+                    # Create new
+                    plate_id = str(uuid.uuid4())
+                    cursor.execute(
+                        """INSERT INTO plates (id, plate_numbers, owner_name, owner_surname, apartment_id, status, is_active, created_at, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)""",
+                        (plate_id, json.dumps([plate_number]), owner_name, owner_surname, apartment_id, status, now, now)
+                    )
                 results["plates"] += 1
             except Exception as e:
                 results["errors"].append(f"Plakalar satir {row_idx}: {str(e)}")
@@ -1311,7 +1363,7 @@ async def import_excel_data(file: UploadFile = File(...)):
     
     return {
         "success": True,
-        "message": f"Import tamamlandi: {results['sites']} site, {results['blocks']} blok, {results['apartments']} daire, {results['plates']} plaka",
+        "message": f"Import tamamlandi: {results['sites']} site, {results['blocks']} blok, {results['plates']} plaka",
         "details": results
     }
 
