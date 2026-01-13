@@ -42,22 +42,29 @@ const playDeniedSound = () => {
   }
 };
 
-// Live Ticker Component
+// Live Ticker Component - Shows only the latest plate read
 const LiveTicker = ({ logs }) => {
-  const [displayLogs, setDisplayLogs] = useState([]);
-  const tickerRef = useRef(null);
+  const [currentLog, setCurrentLog] = useState(null);
+  const [showAnimation, setShowAnimation] = useState(false);
 
   useEffect(() => {
-    // Only show recent logs (last 10)
-    setDisplayLogs(logs.slice(0, 10));
-  }, [logs]);
+    if (logs.length > 0) {
+      const latestLog = logs[0];
+      if (!currentLog || currentLog.id !== latestLog.id) {
+        setShowAnimation(true);
+        setCurrentLog(latestLog);
+        // Reset animation after it plays
+        setTimeout(() => setShowAnimation(false), 500);
+      }
+    }
+  }, [logs, currentLog]);
 
   const getStatusColor = (status) => {
     switch (status) {
-      case 'allowed': return 'text-emerald-400 bg-emerald-500/20';
-      case 'guest': return 'text-amber-400 bg-amber-500/20';
-      case 'denied': return 'text-red-400 bg-red-500/20';
-      default: return 'text-zinc-400 bg-zinc-500/20';
+      case 'allowed': return 'text-emerald-400 bg-emerald-500/20 border-emerald-500/50';
+      case 'guest': return 'text-amber-400 bg-amber-500/20 border-amber-500/50';
+      case 'denied': return 'text-red-400 bg-red-500/20 border-red-500/50';
+      default: return 'text-zinc-400 bg-zinc-500/20 border-zinc-500/50';
     }
   };
 
@@ -66,74 +73,67 @@ const LiveTicker = ({ logs }) => {
       case 'allowed': return 'İZİNLİ';
       case 'guest': return 'MİSAFİR';
       case 'denied': return 'YASAKLI';
-      default: return '-';
+      default: return 'BİLİNMİYOR';
     }
   };
 
-  if (displayLogs.length === 0) return null;
+  if (!currentLog) return null;
 
   return (
-    <div className="fixed bottom-0 left-0 right-0 z-30 bg-zinc-950/95 border-t border-zinc-800 backdrop-blur">
-      <div className="flex items-center h-12">
+    <div className="fixed bottom-0 left-16 lg:left-16 right-0 z-20 bg-zinc-950/95 border-t border-zinc-800 backdrop-blur">
+      <div className={`flex items-center h-14 transition-all duration-300 ${showAnimation ? 'bg-blue-500/10' : ''}`}>
         {/* Live indicator */}
-        <div className="flex items-center gap-2 px-4 bg-red-600 h-full">
+        <div className="flex items-center gap-2 px-4 bg-red-600 h-full flex-shrink-0">
           <Zap size={14} className="text-white animate-pulse" />
-          <span className="text-white text-xs font-bold uppercase">Canlı</span>
+          <span className="text-white text-xs font-bold uppercase tracking-wide">CANLI</span>
         </div>
         
-        {/* Scrolling ticker */}
-        <div className="flex-1 overflow-hidden" ref={tickerRef}>
-          <div className="flex items-center gap-6 animate-marquee whitespace-nowrap px-4">
-            {displayLogs.map((log, index) => (
-              <div key={log.id || index} className="flex items-center gap-3">
-                {/* Plate */}
-                <span className="font-mono font-bold text-white text-sm">
-                  {log.plate_number}
-                </span>
-                
-                {/* Status */}
-                <span className={`text-xs px-2 py-0.5 rounded ${getStatusColor(log.status)}`}>
-                  {getStatusText(log.status)}
-                </span>
-                
-                {/* Owner */}
-                {log.owner_name && (
-                  <span className="text-zinc-400 text-xs">
-                    {log.owner_name} {log.owner_surname}
-                  </span>
-                )}
-                
-                {/* Time */}
-                <span className="text-zinc-500 text-xs">
-                  {log.created_at ? new Date(log.created_at).toLocaleTimeString('tr-TR') : '-'}
-                </span>
-                
-                {/* Separator */}
-                <span className="text-zinc-700">|</span>
-              </div>
-            ))}
-            
-            {/* Duplicate for seamless loop */}
-            {displayLogs.map((log, index) => (
-              <div key={`dup-${log.id || index}`} className="flex items-center gap-3">
-                <span className="font-mono font-bold text-white text-sm">
-                  {log.plate_number}
-                </span>
-                <span className={`text-xs px-2 py-0.5 rounded ${getStatusColor(log.status)}`}>
-                  {getStatusText(log.status)}
-                </span>
-                {log.owner_name && (
-                  <span className="text-zinc-400 text-xs">
-                    {log.owner_name} {log.owner_surname}
-                  </span>
-                )}
-                <span className="text-zinc-500 text-xs">
-                  {log.created_at ? new Date(log.created_at).toLocaleTimeString('tr-TR') : '-'}
-                </span>
-                <span className="text-zinc-700">|</span>
-              </div>
-            ))}
+        {/* Current plate info - single plate display */}
+        <div className={`flex-1 flex items-center gap-4 px-6 transition-all duration-300 ${showAnimation ? 'scale-105' : 'scale-100'}`}>
+          {/* Plate Number - Large */}
+          <div className="flex items-center gap-3">
+            <span className="font-mono font-bold text-white text-xl tracking-wider">
+              {currentLog.plate_number}
+            </span>
           </div>
+          
+          {/* Status Badge */}
+          <span className={`text-sm px-3 py-1 rounded-full border font-medium ${getStatusColor(currentLog.status)}`}>
+            {getStatusText(currentLog.status)}
+          </span>
+          
+          {/* Owner Name */}
+          {currentLog.owner_name && (
+            <div className="flex items-center gap-2 text-zinc-300">
+              <User size={14} className="text-zinc-500" />
+              <span className="text-sm font-medium">
+                {currentLog.owner_name} {currentLog.owner_surname}
+              </span>
+            </div>
+          )}
+          
+          {/* Location Info */}
+          {currentLog.site_name && (
+            <div className="text-zinc-500 text-sm">
+              {currentLog.site_name} {currentLog.block_name && `/ ${currentLog.block_name}`} {currentLog.apartment_number && `/ D:${currentLog.apartment_number}`}
+            </div>
+          )}
+          
+          {/* Spacer */}
+          <div className="flex-1" />
+          
+          {/* Time */}
+          <div className="flex items-center gap-2 text-zinc-500">
+            <Clock size={14} />
+            <span className="text-sm font-mono">
+              {currentLog.created_at ? new Date(currentLog.created_at).toLocaleTimeString('tr-TR') : '-'}
+            </span>
+          </div>
+          
+          {/* Direction */}
+          <span className={`text-xs px-2 py-1 rounded ${currentLog.direction === 'entry' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-amber-500/20 text-amber-400'}`}>
+            {currentLog.direction === 'entry' ? 'GİRİŞ' : 'ÇIKIŞ'}
+          </span>
         </div>
       </div>
     </div>
