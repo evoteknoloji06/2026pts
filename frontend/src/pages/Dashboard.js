@@ -462,7 +462,7 @@ export default function Dashboard() {
                           </div>
                           <div className="flex items-center gap-2 mt-1 text-xs text-zinc-500">
                             <Clock size={10} />
-                            <span>{new Date(log.timestamp).toLocaleTimeString('tr-TR')}</span>
+                            <span>{log.created_at ? new Date(log.created_at).toLocaleTimeString('tr-TR') : '-'}</span>
                             {log.owner_name && (
                               <>
                                 <span>•</span>
