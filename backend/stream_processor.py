@@ -340,7 +340,10 @@ class StreamManager:
                 camera_id=camera_id,
                 source=source,
                 stream_type=stream_type,
-                detection_callback=self._on_detection
+                detection_callback=self._on_detection,
+                detection_interval=detection_interval,
+                detection_cooldown=detection_cooldown,
+                roi=roi
             )
             
             self.streams[camera_id] = stream
