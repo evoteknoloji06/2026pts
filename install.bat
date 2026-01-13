@@ -185,7 +185,17 @@ call :show_progress 85 "Frontend kuruluyor..."
 
 cd /d "%FRONTEND_DIR%"
 if exist "package.json" (
-    call npm install --silent 2>nul
+    :: Delete old node_modules if exists
+    if exist "node_modules" (
+        echo  Eski node_modules siliniyor...
+        rmdir /s /q "node_modules" 2>nul
+    )
+    :: Use npm with legacy-peer-deps
+    call npm install --legacy-peer-deps --silent 2>nul
+    if %errorLevel% neq 0 (
+        echo  [UYARI] npm install hatasi, tekrar deneniyor...
+        call npm install --legacy-peer-deps --force 2>nul
+    )
     echo  [OK] Frontend bagimliliklari kuruldu
 ) else (
     echo  [UYARI] package.json bulunamadi
