@@ -96,15 +96,15 @@ export default function Settings() {
 
   const handleExport = async () => {
     try {
-      const response = await dataApi.exportAll();
+      const response = await dataApi.exportExcel();
       const url = window.URL.createObjectURL(new Blob([response.data]));
       const link = document.createElement('a');
       link.href = url;
-      link.setAttribute('download', `plategate_export_${new Date().toISOString().split('T')[0]}.csv`);
+      link.setAttribute('download', `plategate_export_${new Date().toISOString().split('T')[0]}.xlsx`);
       document.body.appendChild(link);
       link.click();
       link.remove();
-      toast.success('Veriler indirildi');
+      toast.success('Excel dosyasi indirildi');
     } catch (error) {
       toast.error('Export hatasi');
     }
@@ -114,8 +114,8 @@ export default function Settings() {
     const file = e.target.files[0];
     if (!file) return;
     try {
-      await dataApi.importPlates(file);
-      toast.success('Veriler yuklendi');
+      const response = await dataApi.importExcel(file);
+      toast.success(response.data.message || 'Veriler yuklendi');
       e.target.value = '';
     } catch (error) {
       toast.error('Import hatasi');
