@@ -1587,7 +1587,7 @@ async def get_all_stream_status():
     
     try:
         manager = get_stream_manager()
-        return {"streams": manager.get_all_status(), "available": True}
+        return {"streams": manager.get_status(), "available": True}
     except Exception as e:
         return {"streams": {}, "available": False, "error": str(e)}
 
