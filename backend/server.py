@@ -1493,10 +1493,10 @@ async def ocr_status():
         engine = get_plate_engine()
         status = engine.get_status()
         return {
-            "available": status['ready'],
-            "openvino": status['openvino_available'],
-            "easyocr": status['easyocr_available'],
-            "message": "OpenVINO + EasyOCR ready" if status['ready'] else "Engine loading..."
+            "available": status.get('ready', False),
+            "openvino": status.get('openvino_loaded', False),
+            "easyocr": status.get('ocr_ready', False),
+            "message": "OpenVINO + EasyOCR ready" if status.get('ready') else "Engine loading..."
         }
     except Exception as e:
         return {
