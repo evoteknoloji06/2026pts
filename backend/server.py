@@ -1089,9 +1089,10 @@ async def check_plate(plate_number: str, camera_id: Optional[str] = None, confid
 # Export API - Excel Format
 @api_router.get("/export/excel")
 async def export_all_data_excel():
-    """Export all data to Excel file"""
+    """Export all data to Excel file - User friendly format"""
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill, Alignment
+    from openpyxl.comments import Comment
     
     conn = get_db()
     cursor = conn.cursor()
@@ -1101,23 +1102,23 @@ async def export_all_data_excel():
     # Sites Sheet
     ws_sites = wb.active
     ws_sites.title = "Siteler"
-    ws_sites.append(["ID", "Site Adi", "Adres", "Aciklama", "Hosgeldiniz Mesaji", "Gule Gule Mesaji"])
+    ws_sites.append(["Site Adi", "Adres", "Aciklama", "Hosgeldiniz Mesaji", "Gule Gule Mesaji"])
     cursor.execute("SELECT * FROM sites")
     for row in cursor.fetchall():
         r = row_to_dict(row)
-        ws_sites.append([r['id'], r['name'], r.get('address',''), r.get('description',''), r.get('welcome_message',''), r.get('goodbye_message','')])
+        ws_sites.append([r['name'], r.get('address',''), r.get('description',''), r.get('welcome_message','Hosgeldiniz'), r.get('goodbye_message','Gule Gule')])
     
     # Blocks Sheet
     ws_blocks = wb.create_sheet("Bloklar")
-    ws_blocks.append(["ID", "Site ID", "Site Adi", "Blok Adi", "Daire Sayisi"])
+    ws_blocks.append(["Site Adi", "Blok Adi", "Daire Sayisi"])
     cursor.execute("SELECT b.*, s.name as site_name FROM blocks b LEFT JOIN sites s ON b.site_id = s.id")
     for row in cursor.fetchall():
         r = row_to_dict(row)
-        ws_blocks.append([r['id'], r['site_id'], r.get('site_name',''), r['name'], r['apartment_count']])
+        ws_blocks.append([r.get('site_name',''), r['name'], r['apartment_count']])
     
-    # Apartments Sheet
+    # Apartments Sheet - Not needed for import, shown for reference
     ws_apts = wb.create_sheet("Daireler")
-    ws_apts.append(["ID", "Blok ID", "Blok Adi", "Site Adi", "Daire No", "Kota"])
+    ws_apts.append(["Site Adi", "Blok Adi", "Daire No", "Kota"])
     cursor.execute("""
         SELECT a.*, b.name as block_name, s.name as site_name 
         FROM apartments a 
@@ -1126,11 +1127,11 @@ async def export_all_data_excel():
     """)
     for row in cursor.fetchall():
         r = row_to_dict(row)
-        ws_apts.append([r['id'], r['block_id'], r.get('block_name',''), r.get('site_name',''), r['number'], r['quota']])
+        ws_apts.append([r.get('site_name',''), r.get('block_name',''), r['number'], r['quota']])
     
-    # Plates Sheet
+    # Plates Sheet - User friendly with Site/Block/Apartment names
     ws_plates = wb.create_sheet("Plakalar")
-    ws_plates.append(["ID", "Plaka No", "Ad", "Soyad", "Daire ID", "Blok", "Site", "Durum"])
+    ws_plates.append(["Plaka No", "Ad", "Soyad", "Site Adi", "Blok Adi", "Daire No", "Durum (1=Izinli, 0=Yasakli)"])
     cursor.execute("""
         SELECT p.*, a.number as apt_number, b.name as block_name, s.name as site_name
         FROM plates p
@@ -1141,27 +1142,47 @@ async def export_all_data_excel():
     for row in cursor.fetchall():
         r = row_to_dict(row)
         plate_nums = json.loads(r['plate_numbers']) if r['plate_numbers'] else []
-        ws_plates.append([
-            r['id'], 
-            ', '.join(plate_nums), 
-            r.get('owner_name',''), 
-            r.get('owner_surname',''), 
-            r.get('apartment_id',''),
-            r.get('block_name',''),
-            r.get('site_name',''),
-            r['status']
-        ])
+        # Convert status to 1/0
+        status_val = 1 if r['status'] == 'allowed' else 0
+        for plate in plate_nums:
+            ws_plates.append([
+                plate, 
+                r.get('owner_name',''), 
+                r.get('owner_surname',''), 
+                r.get('site_name',''),
+                r.get('block_name',''),
+                r.get('apt_number',''),
+                status_val
+            ])
+    
+    # Add example/help sheet
+    ws_help = wb.create_sheet("ORNEK")
+    ws_help.append(["=== PLAKALAR SAYFASI FORMATI ==="])
+    ws_help.append(["Plaka No", "Ad", "Soyad", "Site Adi", "Blok Adi", "Daire No", "Durum"])
+    ws_help.append(["06DBN786", "Yahya", "Kilicaslan", "Gunestepe", "A Blok", "1", "1"])
+    ws_help.append(["06AE458", "Hilal", "Kilicaslan", "Gunestepe", "A Blok", "1", "1"])
+    ws_help.append(["34ABC123", "Mehmet", "Demir", "Gunestepe", "B Blok", "5", "1"])
+    ws_help.append(["35XY999", "Ayse", "Yilmaz", "Gunestepe", "A Blok", "3", "0"])
+    ws_help.append([])
+    ws_help.append(["=== DURUM DEGERLERI ==="])
+    ws_help.append(["1 = Izinli (Giris yapabilir)"])
+    ws_help.append(["0 = Yasakli (Giris yapamaz)"])
+    ws_help.append([])
+    ws_help.append(["=== NOT ==="])
+    ws_help.append(["- Ayni dairede birden fazla kisi/arac olabilir"])
+    ws_help.append(["- Her plaka ayri satirda olmali"])
+    ws_help.append(["- Site ve Blok onceden tanimli olmali"])
     
     # Style headers
     header_font = Font(bold=True, color="FFFFFF")
     header_fill = PatternFill(start_color="4472C4", end_color="4472C4", fill_type="solid")
+    help_fill = PatternFill(start_color="FFC000", end_color="FFC000", fill_type="solid")
     
     for ws in [ws_sites, ws_blocks, ws_apts, ws_plates]:
         for cell in ws[1]:
             cell.font = header_font
             cell.fill = header_fill
             cell.alignment = Alignment(horizontal="center")
-        # Auto-width columns
         for column in ws.columns:
             max_length = 0
             column_letter = column[0].column_letter
@@ -1173,9 +1194,18 @@ async def export_all_data_excel():
                     pass
             ws.column_dimensions[column_letter].width = min(max_length + 2, 50)
     
+    # Style help sheet
+    for cell in ws_help[1]:
+        if cell.value:
+            cell.font = Font(bold=True)
+            cell.fill = help_fill
+    for cell in ws_help[2]:
+        if cell.value:
+            cell.font = header_font
+            cell.fill = header_fill
+    
     conn.close()
     
-    # Save to bytes
     output = io.BytesIO()
     wb.save(output)
     output.seek(0)
