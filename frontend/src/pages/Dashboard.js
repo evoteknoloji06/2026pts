@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { camerasApi, gatesApi, logsApi, systemApi } from '../lib/api';
+import React, { useState, useEffect, useCallback, useRef, createContext, useContext } from 'react';
+import { camerasApi, gatesApi, logsApi, systemApi, streamApi } from '../lib/api';
 import { toast } from 'sonner';
 import CameraFeed from '../components/CameraFeed';
 import { Button } from '../components/ui/button';
@@ -14,27 +14,130 @@ import {
   CheckCircle,
   User,
   DoorOpen,
-  ArrowRightLeft
+  ArrowRightLeft,
+  Zap
 } from 'lucide-react';
 
 // Beep sound for denied plates
 const playDeniedSound = () => {
-  const audioContext = new (window.AudioContext || window.webkitAudioContext)();
-  const oscillator = audioContext.createOscillator();
-  const gainNode = audioContext.createGain();
-  
-  oscillator.connect(gainNode);
-  gainNode.connect(audioContext.destination);
-  
-  oscillator.frequency.value = 800;
-  oscillator.type = 'square';
-  gainNode.gain.value = 0.3;
-  
-  oscillator.start();
-  setTimeout(() => {
-    oscillator.stop();
-    audioContext.close();
-  }, 300);
+  try {
+    const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+    const oscillator = audioContext.createOscillator();
+    const gainNode = audioContext.createGain();
+    
+    oscillator.connect(gainNode);
+    gainNode.connect(audioContext.destination);
+    
+    oscillator.frequency.value = 800;
+    oscillator.type = 'square';
+    gainNode.gain.value = 0.3;
+    
+    oscillator.start();
+    setTimeout(() => {
+      oscillator.stop();
+      audioContext.close();
+    }, 300);
+  } catch (e) {
+    console.log('Audio not supported');
+  }
+};
+
+// Live Ticker Component
+const LiveTicker = ({ logs }) => {
+  const [displayLogs, setDisplayLogs] = useState([]);
+  const tickerRef = useRef(null);
+
+  useEffect(() => {
+    // Only show recent logs (last 10)
+    setDisplayLogs(logs.slice(0, 10));
+  }, [logs]);
+
+  const getStatusColor = (status) => {
+    switch (status) {
+      case 'allowed': return 'text-emerald-400 bg-emerald-500/20';
+      case 'guest': return 'text-amber-400 bg-amber-500/20';
+      case 'denied': return 'text-red-400 bg-red-500/20';
+      default: return 'text-zinc-400 bg-zinc-500/20';
+    }
+  };
+
+  const getStatusText = (status) => {
+    switch (status) {
+      case 'allowed': return 'İZİNLİ';
+      case 'guest': return 'MİSAFİR';
+      case 'denied': return 'YASAKLI';
+      default: return '-';
+    }
+  };
+
+  if (displayLogs.length === 0) return null;
+
+  return (
+    <div className="fixed bottom-0 left-0 right-0 z-30 bg-zinc-950/95 border-t border-zinc-800 backdrop-blur">
+      <div className="flex items-center h-12">
+        {/* Live indicator */}
+        <div className="flex items-center gap-2 px-4 bg-red-600 h-full">
+          <Zap size={14} className="text-white animate-pulse" />
+          <span className="text-white text-xs font-bold uppercase">Canlı</span>
+        </div>
+        
+        {/* Scrolling ticker */}
+        <div className="flex-1 overflow-hidden" ref={tickerRef}>
+          <div className="flex items-center gap-6 animate-marquee whitespace-nowrap px-4">
+            {displayLogs.map((log, index) => (
+              <div key={log.id || index} className="flex items-center gap-3">
+                {/* Plate */}
+                <span className="font-mono font-bold text-white text-sm">
+                  {log.plate_number}
+                </span>
+                
+                {/* Status */}
+                <span className={`text-xs px-2 py-0.5 rounded ${getStatusColor(log.status)}`}>
+                  {getStatusText(log.status)}
+                </span>
+                
+                {/* Owner */}
+                {log.owner_name && (
+                  <span className="text-zinc-400 text-xs">
+                    {log.owner_name} {log.owner_surname}
+                  </span>
+                )}
+                
+                {/* Time */}
+                <span className="text-zinc-500 text-xs">
+                  {new Date(log.timestamp).toLocaleTimeString('tr-TR')}
+                </span>
+                
+                {/* Separator */}
+                <span className="text-zinc-700">|</span>
+              </div>
+            ))}
+            
+            {/* Duplicate for seamless loop */}
+            {displayLogs.map((log, index) => (
+              <div key={`dup-${log.id || index}`} className="flex items-center gap-3">
+                <span className="font-mono font-bold text-white text-sm">
+                  {log.plate_number}
+                </span>
+                <span className={`text-xs px-2 py-0.5 rounded ${getStatusColor(log.status)}`}>
+                  {getStatusText(log.status)}
+                </span>
+                {log.owner_name && (
+                  <span className="text-zinc-400 text-xs">
+                    {log.owner_name} {log.owner_surname}
+                  </span>
+                )}
+                <span className="text-zinc-500 text-xs">
+                  {new Date(log.timestamp).toLocaleTimeString('tr-TR')}
+                </span>
+                <span className="text-zinc-700">|</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 };
 
 export default function Dashboard() {
@@ -45,6 +148,22 @@ export default function Dashboard() {
   const [selectedLog, setSelectedLog] = useState(null);
   const [deniedAlert, setDeniedAlert] = useState(null);
   const lastLogIdRef = useRef(null);
+  const streamsStartedRef = useRef(new Set());
+
+  // Start streams for all cameras
+  const startAllStreams = useCallback(async (cameraList) => {
+    for (const camera of cameraList) {
+      if (!streamsStartedRef.current.has(camera.id)) {
+        try {
+          await streamApi.start(camera.id);
+          streamsStartedRef.current.add(camera.id);
+          console.log(`Stream started for camera: ${camera.name}`);
+        } catch (e) {
+          console.error(`Failed to start stream for ${camera.id}:`, e);
+        }
+      }
+    }
+  }, []);
 
   const fetchData = useCallback(async () => {
     try {
@@ -55,8 +174,14 @@ export default function Dashboard() {
         systemApi.getStatus()
       ]);
       
-      setCameras(camerasRes.data || []);
+      const cameraList = camerasRes.data || [];
+      setCameras(cameraList);
       setGates(gatesRes.data || []);
+      
+      // Auto-start streams
+      if (cameraList.length > 0) {
+        startAllStreams(cameraList);
+      }
       
       const newLogs = logsRes.data || [];
       
@@ -78,11 +203,11 @@ export default function Dashboard() {
     } catch (error) {
       console.error('Dashboard fetch error:', error);
     }
-  }, []);
+  }, [startAllStreams]);
 
   useEffect(() => {
     fetchData();
-    const interval = setInterval(fetchData, 5000);
+    const interval = setInterval(fetchData, 3000);
     return () => clearInterval(interval);
   }, [fetchData]);
 
@@ -127,7 +252,7 @@ export default function Dashboard() {
   });
 
   return (
-    <div className="p-4 md:p-5 max-w-[1800px] mx-auto" data-testid="dashboard">
+    <div className="p-4 md:p-5 max-w-[1800px] mx-auto pb-16" data-testid="dashboard">
       {/* Denied Plate Alert */}
       {deniedAlert && (
         <div className="fixed top-4 right-4 z-50 animate-pulse">
@@ -296,10 +421,10 @@ export default function Dashboard() {
                     <div
                       key={log.id}
                       onClick={() => setSelectedLog(log)}
-                      className={`p-3 cursor-pointer hover:bg-zinc-800/30 transition-colors ${getStatusBg(log.status)} border-l-2 ${
-                        log.status === 'allowed' ? 'border-l-emerald-500' :
-                        log.status === 'guest' ? 'border-l-amber-500' :
-                        log.status === 'denied' ? 'border-l-red-500' : 'border-l-zinc-500'
+                      className={`p-3 cursor-pointer hover:bg-zinc-800/30 transition-colors border-l-2 ${
+                        log.status === 'allowed' ? 'border-l-emerald-500 bg-emerald-500/5' :
+                        log.status === 'guest' ? 'border-l-amber-500 bg-amber-500/5' :
+                        log.status === 'denied' ? 'border-l-red-500 bg-red-500/5' : 'border-l-zinc-500'
                       }`}
                       data-testid={`log-item-${log.id}`}
                     >
@@ -313,8 +438,7 @@ export default function Dashboard() {
                               className="w-full h-full object-cover"
                               onError={(e) => {
                                 e.target.onerror = null;
-                                e.target.src = '';
-                                e.target.parentElement.innerHTML = '<span class="text-zinc-600 text-xs">IMG</span>';
+                                e.target.parentElement.innerHTML = '<span class="text-zinc-600 text-[10px]">NO IMG</span>';
                               }}
                             />
                           ) : (
@@ -368,6 +492,9 @@ export default function Dashboard() {
           </div>
         </div>
       </div>
+
+      {/* Live Ticker at bottom */}
+      <LiveTicker logs={logs} />
     </div>
   );
 }
