@@ -80,7 +80,7 @@ const LiveTicker = ({ logs }) => {
   if (!currentLog) return null;
 
   return (
-    <div className="fixed bottom-0 left-16 lg:left-16 right-0 z-20 bg-zinc-950/95 border-t border-zinc-800 backdrop-blur">
+    <div className="fixed bottom-0 left-0 right-0 z-30 bg-zinc-950/95 border-t border-zinc-800 backdrop-blur lg:left-16 transition-all duration-300">
       <div className={`flex items-center h-14 transition-all duration-300 ${showAnimation ? 'bg-blue-500/10' : ''}`}>
         {/* Live indicator */}
         <div className="flex items-center gap-2 px-4 bg-red-600 h-full flex-shrink-0">
