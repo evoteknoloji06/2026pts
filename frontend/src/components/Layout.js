@@ -94,14 +94,16 @@ export default function Layout() {
           })}
         </nav>
 
-        {/* Toggle Button */}
-        <button
-          onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-          className="h-10 flex items-center justify-center border-t border-zinc-800 text-zinc-500 hover:text-white hover:bg-zinc-800/50 transition-colors"
-          data-testid="sidebar-toggle"
-        >
-          {sidebarCollapsed ? <ChevronRight size={18} /> : <ChevronLeft size={18} />}
-        </button>
+        {/* Toggle Button - matches live ticker border */}
+        <div className="border-t border-zinc-800">
+          <button
+            onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+            className="w-full h-14 flex items-center justify-center text-zinc-500 hover:text-white hover:bg-zinc-800/50 transition-colors"
+            data-testid="sidebar-toggle"
+          >
+            {sidebarCollapsed ? <ChevronRight size={18} /> : <ChevronLeft size={18} />}
+          </button>
+        </div>
       </aside>
 
       {/* Sidebar - Mobile */}
