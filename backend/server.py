@@ -190,10 +190,93 @@ def init_db():
     conn.commit()
     conn.close()
 
+# Background detection worker
+detection_worker_running = False
+detection_worker_thread = None
+
+def process_plate_detection(detection):
+    """Process a confirmed plate detection - check plate and trigger gate"""
+    import requests
+    import os
+    
+    try:
+        # Get backend URL from env or use localhost
+        backend_url = os.environ.get('BACKEND_URL', 'http://localhost:8001')
+        
+        # Call check-plate API
+        response = requests.post(
+            f"{backend_url}/api/check-plate",
+            params={
+                'plate_number': detection.plate_number,
+                'camera_id': detection.camera_id,
+                'confidence': detection.confidence
+            },
+            timeout=5
+        )
+        
+        if response.status_code == 200:
+            result = response.json()
+            logger.info(f"Plate checked: {detection.plate_number} -> {result['status']}")
+            
+            # If allowed, trigger gate
+            if result['status'] == 'allowed' and result.get('gate_id'):
+                try:
+                    gate_response = requests.post(
+                        f"{backend_url}/api/gates/{result['gate_id']}/trigger",
+                        params={'action': 'open'},
+                        timeout=5
+                    )
+                    logger.info(f"Gate triggered for {detection.plate_number}")
+                except Exception as e:
+                    logger.error(f"Gate trigger failed: {e}")
+            
+            return result
+    except Exception as e:
+        logger.error(f"Plate detection processing failed: {e}")
+    
+    return None
+
+def detection_worker():
+    """Background worker that processes plate detections"""
+    global detection_worker_running
+    
+    if not ENGINE_AVAILABLE:
+        return
+    
+    logger.info("Detection worker started")
+    manager = get_stream_manager()
+    
+    while detection_worker_running:
+        try:
+            detection = manager.get_detection(timeout=0.5)
+            if detection:
+                logger.info(f"Processing detection: {detection.plate_number}")
+                process_plate_detection(detection)
+        except Exception as e:
+            logger.error(f"Detection worker error: {e}")
+            time.sleep(1)
+    
+    logger.info("Detection worker stopped")
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    global detection_worker_running, detection_worker_thread
+    
     init_db()
+    
+    # Start detection worker
+    if ENGINE_AVAILABLE:
+        detection_worker_running = True
+        detection_worker_thread = threading.Thread(target=detection_worker, daemon=True)
+        detection_worker_thread.start()
+        logger.info("Detection worker thread started")
+    
     yield
+    
+    # Stop detection worker
+    detection_worker_running = False
+    if detection_worker_thread:
+        detection_worker_thread.join(timeout=2)
 
 app = FastAPI(lifespan=lifespan)
 api_router = APIRouter(prefix="/api")
