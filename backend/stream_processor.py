@@ -73,14 +73,24 @@ class CameraStream:
         reconnect_delay = 1
         max_reconnect_delay = 30
         
+        logger.info(f"[{self.camera_id}] Starting capture loop with source: {self.source} (type: {type(self.source)})")
+        
         while self.running:
             try:
                 # Open capture
+                logger.info(f"[{self.camera_id}] Opening VideoCapture...")
                 self.cap = cv2.VideoCapture(self.source)
+                
+                # Set properties for webcam
+                if isinstance(self.source, int):
+                    self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
+                    self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+                    self.cap.set(cv2.CAP_PROP_FPS, 30)
+                
                 self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
                 
                 if not self.cap.isOpened():
-                    logger.error(f"[{self.camera_id}] Failed to open: {self.source}")
+                    logger.error(f"[{self.camera_id}] Failed to open camera: {self.source}")
                     self.connected = False
                     self.error_count += 1
                     time.sleep(reconnect_delay)
@@ -91,7 +101,7 @@ class CameraStream:
                 self.connected = True
                 self.error_count = 0
                 reconnect_delay = 1
-                logger.info(f"[{self.camera_id}] Stream connected")
+                logger.info(f"[{self.camera_id}] Stream connected successfully!")
                 
                 while self.running:
                     ret, frame = self.cap.read()
