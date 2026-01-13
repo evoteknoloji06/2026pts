@@ -300,6 +300,7 @@ class CameraStream:
     
     def _draw_detections(self, frame: np.ndarray, current_time: float) -> np.ndarray:
         """Draw detection boxes on frame"""
+        h, w = frame.shape[:2]
         
         # Draw detecting/stable plates (YELLOW)
         for det in self.current_detections:
@@ -311,7 +312,7 @@ class CameraStream:
                 cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 255, 255), 3)
                 label = f"STABIL {det['confidence']:.0%}"
             else:
-                # Dashed yellow for detecting
+                # Yellow for detecting
                 cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 200, 255), 2)
                 label = f"TESPIT {det['confidence']:.0%}"
             
@@ -320,35 +321,77 @@ class CameraStream:
             cv2.rectangle(frame, (x1, y1-th-8), (x1+tw+8, y1), (0, 200, 255), -1)
             cv2.putText(frame, label, (x1+4, y1-4), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 1)
         
-        # Draw confirmed plate (GREEN) - show for 3 seconds
-        if self.confirmed_plate and current_time - self.confirmed_time < 3.0:
+        # Draw confirmed plate (GREEN) - show for 5 seconds with Turkish plate display
+        if self.confirmed_plate and current_time - self.confirmed_time < 5.0:
+            plate_text = self.confirmed_plate
+            
+            # Format as Turkish plate: TR 06 DBN 786
+            formatted_plate = self._format_tr_plate(plate_text)
+            
             if self.confirmed_bbox:
                 x1, y1, x2, y2 = self.confirmed_bbox
                 
                 # Thick green box
                 cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 255, 0), 4)
                 
-                # Plate text with background
-                label = self.confirmed_plate
-                font_scale = 1.0
-                thickness = 2
-                (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, font_scale, thickness)
+                # Draw virtual Turkish plate above bbox
+                plate_w, plate_h = 280, 60
+                plate_x = max(10, min(x1, w - plate_w - 10))
+                plate_y = max(10, y1 - plate_h - 20)
                 
-                # Green background
-                cv2.rectangle(frame, (x1, y1-th-16), (x1+tw+16, y1), (0, 255, 0), -1)
-                cv2.putText(frame, label, (x1+8, y1-8), cv2.FONT_HERSHEY_SIMPLEX, font_scale, (0, 0, 0), thickness)
+                # Blue plate background (Turkish plate color)
+                cv2.rectangle(frame, (plate_x, plate_y), (plate_x + plate_w, plate_y + plate_h), (180, 80, 0), -1)
+                cv2.rectangle(frame, (plate_x, plate_y), (plate_x + plate_w, plate_y + plate_h), (255, 255, 255), 2)
                 
-                # "ONAYLANDI" badge
+                # TR badge on left
+                cv2.rectangle(frame, (plate_x, plate_y), (plate_x + 35, plate_y + plate_h), (255, 100, 0), -1)
+                cv2.putText(frame, "TR", (plate_x + 5, plate_y + 25), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 2)
+                
+                # Plate text (white on blue)
+                cv2.putText(frame, formatted_plate, (plate_x + 45, plate_y + 42), 
+                           cv2.FONT_HERSHEY_SIMPLEX, 1.2, (255, 255, 255), 3)
+                
+                # "ONAYLANDI" badge below
                 badge = "ONAYLANDI"
-                (bw, bh), _ = cv2.getTextSize(badge, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 1)
-                cv2.rectangle(frame, (x2-bw-8, y2), (x2, y2+bh+8), (0, 255, 0), -1)
-                cv2.putText(frame, badge, (x2-bw-4, y2+bh+4), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 1)
+                (bw, bh), _ = cv2.getTextSize(badge, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 2)
+                badge_x = plate_x + (plate_w - bw) // 2
+                badge_y = plate_y + plate_h + 25
+                cv2.rectangle(frame, (badge_x - 5, badge_y - bh - 5), (badge_x + bw + 5, badge_y + 5), (0, 255, 0), -1)
+                cv2.putText(frame, badge, (badge_x, badge_y), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 2)
         
         # Draw stats overlay
         stats_text = f"FPS: {self.actual_fps} | Det: {len(self.current_detections)} | State: {self.detection_state.value}"
         cv2.putText(frame, stats_text, (10, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
         
         return frame
+    
+    def _format_tr_plate(self, plate: str) -> str:
+        """Format plate as Turkish style: 06 DBN 786"""
+        if not plate:
+            return ""
+        # Remove any existing spaces
+        plate = plate.replace(" ", "").replace("-", "").upper()
+        
+        # Turkish plates: NN LLL NNNN or NN LL NNNN
+        if len(plate) >= 7:
+            # First 2 chars are city code
+            city = plate[:2]
+            rest = plate[2:]
+            
+            # Find where letters end and numbers begin at the end
+            letters = ""
+            numbers = ""
+            for i, c in enumerate(rest):
+                if c.isalpha():
+                    letters += c
+                else:
+                    numbers = rest[i:]
+                    break
+            
+            if letters and numbers:
+                return f"{city} {letters} {numbers}"
+        
+        return plate
     
     def get_frame(self) -> Optional[bytes]:
         """Get current display frame as JPEG (with detection boxes)"""
