@@ -213,20 +213,21 @@ class PaddleOCREngine:
             from paddleocr import PaddleOCR
             
             # Initialize with English (works well for plates)
+            # PaddleOCR v3.x uses different parameter names
             self.ocr = PaddleOCR(
-                use_angle_cls=True,
                 lang='en',
-                use_gpu=False,
                 show_log=False,
-                det=True,
-                rec=True,
-                cls=True
+                use_doc_orientation_classify=False,
+                use_doc_unwarping=False,
+                use_textline_orientation=True,
             )
             self.ready = True
             logger.info("PaddleOCR initialized successfully")
             
         except Exception as e:
             logger.error(f"Failed to initialize PaddleOCR: {e}")
+            import traceback
+            logger.error(traceback.format_exc())
             self.ready = False
     
     def read_text(self, image: np.ndarray) -> Tuple[str, float]:
@@ -239,21 +240,24 @@ class PaddleOCREngine:
         
         try:
             # Run OCR
-            result = self.ocr.ocr(image, cls=True)
+            result = self.ocr.predict(image)
             
-            if not result or not result[0]:
+            if not result or len(result) == 0:
                 return "", 0.0
             
-            # Combine all text lines
+            # Parse PaddleOCR v3.x result format
+            # Result is list of dicts with 'rec_texts', 'rec_scores', etc.
             texts = []
             confidences = []
             
-            for line in result[0]:
-                if line and len(line) >= 2:
-                    text = line[1][0]
-                    conf = line[1][1]
-                    texts.append(text)
-                    confidences.append(conf)
+            for item in result:
+                if isinstance(item, dict):
+                    rec_texts = item.get('rec_texts', [])
+                    rec_scores = item.get('rec_scores', [])
+                    for txt, score in zip(rec_texts, rec_scores):
+                        if txt and score > 0.5:
+                            texts.append(txt)
+                            confidences.append(score)
             
             if not texts:
                 return "", 0.0
@@ -265,6 +269,8 @@ class PaddleOCREngine:
             
         except Exception as e:
             logger.error(f"OCR error: {e}")
+            import traceback
+            logger.error(traceback.format_exc())
             return "", 0.0
 
 
