@@ -1,6 +1,6 @@
 """
 PlateGate Detection Engine
-OpenVINO based license plate detection + PaddleOCR for text recognition
+OpenVINO based license plate detection + EasyOCR for text recognition
 Optimized for Turkish plates
 """
 
@@ -232,8 +232,8 @@ class EasyOCREngine:
             return "", 0.0
         
         try:
-            # Run OCR
-            results = self.reader.readtext(image, detail=1)
+            # Run OCR with optimized parameters for plates
+            results = self.reader.readtext(image, detail=1, paragraph=False, contrast_ths=0.2)
             
             if not results:
                 return "", 0.0
@@ -408,24 +408,24 @@ class PlateRecognitionEngine:
         else:
             gray = image
         
-        # Resize if too small
+        # Resize if too small - increased threshold to 300px for better detail
         h, w = gray.shape[:2]
-        if w < 200:
-            scale = 200 / w
+        if w < 300:
+            scale = 300 / w
             gray = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
         
         # Apply CLAHE for better contrast
         clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
         enhanced = clahe.apply(gray)
         
-        # Denoise
-        denoised = cv2.fastNlMeansDenoising(enhanced, h=10)
+        # Denoise with faster bilateral filter instead of slow fastNlMeansDenoising
+        denoised = cv2.bilateralFilter(enhanced, 9, 75, 75)
         
         # Sharpen
         kernel = np.array([[-1, -1, -1], [-1, 9, -1], [-1, -1, -1]])
         sharpened = cv2.filter2D(denoised, -1, kernel)
         
-        # Convert back to BGR for PaddleOCR
+        # Convert back to BGR for EasyOCR
         return cv2.cvtColor(sharpened, cv2.COLOR_GRAY2BGR)
     
     def detect_and_read(self, image: np.ndarray) -> List[Dict]:
@@ -465,7 +465,7 @@ class PlateRecognitionEngine:
                             'ocr_confidence': ocr_conf
                         })
         else:
-            # Fallback: Use PaddleOCR detection
+            # Fallback: Use EasyOCR detection
             text, conf = self.ocr.read_text(image)
             
             if text:

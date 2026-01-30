@@ -1164,7 +1164,7 @@ async def import_plates(file: UploadFile = File(...)):
 # OCR API Endpoints
 @api_router.post("/ocr/read")
 async def ocr_read_plate(file: UploadFile = File(...)):
-    """Read plate from uploaded image using OpenVINO + PaddleOCR"""
+    """Read plate from uploaded image using OpenVINO + EasyOCR"""
     if not ENGINE_AVAILABLE:
         raise HTTPException(status_code=503, detail="OCR engine not available")
     

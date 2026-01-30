@@ -53,7 +53,7 @@ class CameraStream:
         
         # Detection settings
         self.detection_enabled = True
-        self.detection_interval = 15  # Process every N frames
+        self.detection_interval = 5  # Process every N frames (reduced from 15 for moving video)
         self.last_detection = None
         self.last_detection_time = 0
         self.detection_cooldown = 2.0  # Seconds between same plate detections
